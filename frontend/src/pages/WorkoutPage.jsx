@@ -16,6 +16,7 @@ import RestTimer from '../components/RestTimer.jsx'
 import WorkoutSetRow from '../components/WorkoutSetRow.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { formatDuration, formatWeight } from '../utils/format.js'
+import { restoreSetDrafts, sessionDraftPrefix, storeSetDraft } from '../utils/workoutDraft.js'
 
 
 function WorkoutPage() {
@@ -38,6 +39,7 @@ function WorkoutSession({ sessionId }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const unit = user.preferred_weight_unit || 'kg'
+  const draftPrefix = sessionDraftPrefix(user.id, sessionId)
 
   const [loadAttempt, setLoadAttempt] = useState(0)
   const loadWorkout = useCallback(async (signal) => {
@@ -52,6 +54,12 @@ function WorkoutSession({ sessionId }) {
         navigate('/dashboard', { replace: true })
         return
       }
+      try {
+        await restoreSetDrafts(draftPrefix)
+      } catch {
+        if (!signal.aborted) setError('Local workout edits could not be recovered. Your saved sets are available.')
+      }
+      if (signal.aborted) return
       setWorkout(data)
       setNow(Date.now())
     } catch (error) {
@@ -59,7 +67,7 @@ function WorkoutSession({ sessionId }) {
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [navigate, sessionId])
+  }, [draftPrefix, navigate, sessionId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -140,7 +148,7 @@ function WorkoutSession({ sessionId }) {
     if (!removeTarget || !beginAction()) return
     try {
       await removeWorkoutSet(removeTarget.id)
-      localStorage.removeItem(draftKey(removeTarget.id))
+      clearDraft(removeTarget.id)
       setWorkout((current) => ({
         ...current,
         exercises: current.exercises.map((exercise) => ({
@@ -188,7 +196,7 @@ function WorkoutSession({ sessionId }) {
     if (!beginAction()) return
     try {
       await cancelWorkout(workout.id)
-      rowSavers.current.forEach((_, setId) => localStorage.removeItem(draftKey(setId)))
+      rowSavers.current.forEach((_, setId) => clearDraft(setId))
       navigate('/dashboard', { replace: true })
     } catch (error) {
       setError(getApiMessage(error, 'The workout could not be cancelled.'))
@@ -212,7 +220,13 @@ function WorkoutSession({ sessionId }) {
   }, [])
 
   function draftKey(setId) {
-    return `prime:workout-draft:${user.id}:${sessionId}:${setId}`
+    return `${draftPrefix}${setId}`
+  }
+
+  function clearDraft(setId) {
+    storeSetDraft(draftKey(setId), null).catch(() => {
+      console.warn('The saved workout’s local draft could not be cleared.')
+    })
   }
 
   if (loading) return <main className="workout-page"><LoadingSpinner label="Loading active workout..." /></main>

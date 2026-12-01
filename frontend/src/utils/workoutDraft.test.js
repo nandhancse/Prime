@@ -1,7 +1,33 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { draftPayload, nextWorkoutDay, secondsRemaining } from './workoutDraft.js'
+import { draftPayload, nextWorkoutDay, readSetDraft, restoreSetDrafts, secondsRemaining, sessionDraftPrefix, storeSetDraft } from './workoutDraft.js'
 import { localDateValue } from './format.js'
+
+test('browser drafts are isolated by user, workout and set and removed after saving', async () => {
+  const storage = new Map()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+  })
+  try {
+    const prefix = sessionDraftPrefix(10, 20)
+    const key = prefix + 30
+    const value = { weight: '42.50', reps: '8', unit: 'kg' }
+    await storeSetDraft(key, JSON.stringify(value))
+    await restoreSetDrafts(prefix)
+    assert.deepEqual(readSetDraft(key), value)
+    assert.equal(readSetDraft(sessionDraftPrefix(11, 20) + 30), null)
+    assert.equal(readSetDraft(sessionDraftPrefix(10, 21) + 30), null)
+    await storeSetDraft(key, null)
+    assert.equal(readSetDraft(key), null)
+  } finally {
+    delete globalThis.localStorage
+  }
+})
 
 test('workout weight is stored in kg and reps are whole nonnegative numbers', () => {
   assert.deepEqual(draftPayload({ weight: '220.46', reps: '8' }, 'lb'), { weight: 100, reps: 8 })

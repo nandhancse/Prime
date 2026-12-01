@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Circle, Trash2 } from 'lucide-react'
 import { getApiMessage } from '../api/errors.js'
 import { displayWeight } from '../utils/format.js'
-import { draftPayload, readSetDraft } from '../utils/workoutDraft.js'
+import { draftPayload, readSetDraft, storeSetDraft } from '../utils/workoutDraft.js'
 
 
 function WorkoutSetRow({ workoutSet, draftKey, unit, restSeconds, registerSave, onSave, onCompleted, onRequestRemove, disabled }) {
@@ -20,7 +20,9 @@ function WorkoutSetRow({ workoutSet, draftKey, unit, restSeconds, registerSave, 
   function updateInput(field, value) {
     const updated = { ...draft.current, [field]: value }
     draft.current = updated
-    localStorage.setItem(draftKey, JSON.stringify(updated))
+    storeSetDraft(draftKey, JSON.stringify(updated)).catch(() => {
+      setStatus('Could not keep an offline copy. Save this set before leaving the workout.')
+    })
     setInputs(updated)
   }
 
@@ -51,7 +53,7 @@ function WorkoutSetRow({ workoutSet, draftKey, unit, restSeconds, registerSave, 
         if (completionChanged && completion) onCompleted(restSeconds)
       }
       if (localStorage.getItem(draftKey) === snapshot) {
-        localStorage.removeItem(draftKey)
+        storeSetDraft(draftKey, null).catch(() => setStatus('Set saved. The offline copy could not be cleared.'))
         const { weight, reps, unit } = draft.current
         draft.current = { weight, reps, unit }
       }

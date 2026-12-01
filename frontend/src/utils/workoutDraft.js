@@ -1,4 +1,21 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { localDateValue, storedWeight } from './format.js'
+
+const AndroidDrafts = registerPlugin('WorkoutDrafts')
+
+export const sessionDraftPrefix = (userId, workoutId) => `prime:workout-draft:${userId}:${workoutId}:`
+
+export async function restoreSetDrafts(prefix) {
+  if (Capacitor.getPlatform() !== 'android') return
+  const { entries } = await AndroidDrafts.loadSession({ prefix })
+  for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value)
+}
+
+export async function storeSetDraft(key, value) {
+  if (value === null) localStorage.removeItem(key)
+  else localStorage.setItem(key, value)
+  if (Capacitor.getPlatform() === 'android') await AndroidDrafts.save({ key, value })
+}
 
 export function readSetDraft(key) {
   try {

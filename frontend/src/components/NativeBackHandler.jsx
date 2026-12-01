@@ -11,21 +11,33 @@ function NativeBackHandler() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return undefined
     let listener
+    let removed = false
 
-    CapacitorApp.addListener('backButton', () => {
+    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      if (removed) return
       const event = new Event('prime:native-back', { cancelable: true })
       if (!window.dispatchEvent(event)) return
 
       if (location.pathname.startsWith('/workout/')) {
         navigate('/dashboard')
-      } else if (location.pathname === '/' || location.pathname === '/dashboard') {
+      } else if (['/', '/dashboard', '/onboarding'].includes(location.pathname)) {
         CapacitorApp.minimizeApp()
-      } else {
+      } else if (canGoBack && window.history.state?.idx > 0) {
         navigate(-1)
+      } else if (['/login', '/register'].includes(location.pathname)) {
+        navigate('/', { replace: true })
+      } else {
+        navigate('/dashboard', { replace: true })
       }
-    }).then((handle) => { listener = handle })
+    }).then((handle) => {
+      if (removed) handle.remove()
+      else listener = handle
+    })
 
-    return () => listener?.remove()
+    return () => {
+      removed = true
+      listener?.remove()
+    }
   }, [location.pathname, navigate])
 
   return null

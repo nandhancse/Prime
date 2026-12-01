@@ -60,7 +60,6 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe manage.py migrate
-.\.venv\Scripts\python.exe manage.py seed_exercises
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
@@ -69,7 +68,7 @@ Run only one Django development server on port `8000`. If Django reports that th
 
 On macOS or Linux, replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`.
 
-The seed command is idempotent: running it again updates the system exercise definitions without creating duplicates.
+Migrations populate the starter exercise library. Run `python manage.py seed_exercises` to restore missing starter rows while keeping existing exercises and metadata.
 
 Copy `backend/.env.example` to `backend/.env` if your shell or development tooling loads dotenv files, or set the values in your shell. Django does not load `.env` files itself. Google sign-in needs the trusted OAuth client IDs:
 
@@ -120,8 +119,8 @@ npx.cmd cap open android
 
 Use Android Studio to run the app on an emulator/device or create an APK. Setup details are in [Android build instructions](docs/ANDROID_BUILD.md), [Google login setup](docs/GOOGLE_LOGIN_SETUP.md), and [APK release instructions](docs/RELEASE_APK.md). Custom production icons and splash art are intentionally not fabricated; see [frontend/resources/README.md](frontend/resources/README.md).
 
-For installation, download `prime-v1.0.0.apk` from the official GitHub
-Release, open it on the Android device, and approve installation from that
+For installation, download the APK from the official GitHub release, open
+it on the Android device, and approve installation from that
 source if Android requests it. A warning about apps distributed outside Google
 Play is expected for a GitHub release.
 
@@ -140,6 +139,7 @@ Run frontend checks from the `frontend` directory:
 cd frontend
 npm.cmd run lint
 npm.cmd run build
+npm.cmd test
 ```
 
 ## Main API endpoints
@@ -175,7 +175,6 @@ When Vite runs in development mode, authenticated users see a small **Dev status
 - Google sign-in requires real Google Cloud OAuth credentials and must be tested on the final web origin and signed Android build.
 - There is no password reset or account-management UI yet.
 - Exercise and history lists are not paginated yet.
-- Production configuration is prepared, but no Railway project or HTTPS backend is currently connected.
 - No release APK is committed; build and sign it only after the API URL, OAuth clients, app icon, and signing key are ready.
 
 The next infrastructure milestone is supplying deployment/OAuth/signing credentials and testing the signed APK against the real HTTPS backend. Advanced gym features remain intentionally out of scope for this version.

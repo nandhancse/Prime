@@ -10,9 +10,8 @@ function ConfirmModal({ open, title, message, confirmLabel = 'Confirm', danger =
     }
 
     function handleNativeBack(event) {
-      if (busy) return
       event.preventDefault()
-      onCancel()
+      if (!busy) onCancel()
     }
 
     window.addEventListener('keydown', handleKeyDown)

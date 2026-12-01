@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { getApiMessage } from '../api/errors.js'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { activateProgram, deleteProgram, getProgram } from '../api/programs.js'
 import { startWorkout } from '../api/workouts.js'
@@ -13,18 +14,17 @@ function ProgramDetailPage() {
   const [program, setProgram] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
   const [error, setError] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
 
   const loadProgram = useCallback(async () => {
-    setLoading(true)
-    setError('')
     try {
       setProgram(await getProgram(programId))
-    } catch {
-      setError('This workout program could not be loaded.')
+    } catch (error) {
+      setError(getApiMessage(error, 'This workout program could not be loaded.'))
     } finally {
       setLoading(false)
     }
@@ -32,26 +32,35 @@ function ProgramDetailPage() {
 
   useEffect(() => { loadProgram() }, [loadProgram])
 
+  function reload() {
+    setLoading(true)
+    setError('')
+    loadProgram()
+  }
+
   async function handleActivate() {
     setBusy(true)
     try {
       setProgram(await activateProgram(program.id))
-    } catch {
-      setError('The program could not be activated.')
+    } catch (error) {
+      setError(getApiMessage(error, 'The program could not be activated.'))
     } finally {
       setBusy(false)
     }
   }
 
   async function handleStart(dayId) {
+    if (pending.current) return
+    pending.current = true
     setBusy(true)
     setError('')
     try {
       const workout = await startWorkout(dayId)
       navigate(`/workout/${workout.id}`)
     } catch (requestError) {
-      setError(requestError.response?.data?.detail || requestError.response?.data?.program_day_id || 'The workout could not be started.')
+      setError(getApiMessage(requestError, 'The workout could not be started.'))
     } finally {
+      pending.current = false
       setBusy(false)
     }
   }
@@ -61,8 +70,8 @@ function ProgramDetailPage() {
     try {
       await deleteProgram(program.id)
       navigate('/programs', { replace: true })
-    } catch {
-      setError('The program could not be deleted.')
+    } catch (error) {
+      setError(getApiMessage(error, 'The program could not be deleted.'))
       setDeleteOpen(false)
     } finally {
       setBusy(false)
@@ -84,7 +93,7 @@ function ProgramDetailPage() {
       />
 
       {location.state?.message && <p className="status-banner success" role="status">{location.state.message}</p>}
-      <ErrorMessage message={error} onRetry={loadProgram} />
+      <ErrorMessage message={error} onRetry={reload} />
 
       {program && (
         <>
@@ -99,7 +108,7 @@ function ProgramDetailPage() {
                   {day.is_rest_day ? (
                     <span className="badge rest">Rest day</span>
                   ) : (
-                    <button className="button button-primary button-small" type="button" disabled={busy} onClick={() => handleStart(day.id)}>Start Workout</button>
+                    <button className="button button-primary button-small" type="button" disabled={busy || !day.exercises.length} onClick={() => handleStart(day.id)}>Start Workout</button>
                   )}
                 </div>
                 {!day.is_rest_day && (

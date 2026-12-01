@@ -6,8 +6,8 @@ export async function getPrograms() {
   return response.data
 }
 
-export async function getProgram(id) {
-  const response = await api.get(`programs/${id}/`)
+export async function getProgram(id, signal) {
+  const response = await api.get(`programs/${id}/`, { signal })
   return response.data
 }
 

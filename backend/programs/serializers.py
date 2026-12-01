@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import serializers
 
 from exercises.models import Exercise
@@ -6,10 +7,54 @@ from exercises.serializers import ExerciseSerializer
 from .models import ProgramDay, ProgramExercise, WorkoutProgram
 
 
+def save_ordered_children(relation, items, serializer, match=None):
+    existing = {item.pk: item for item in relation.all()}
+    retained = set()
+    updates = []
+    for order, data in enumerate(items):
+        data = dict(data)
+        data.setdefault('order', order)
+        identifier = data.pop('id', None)
+        instance = existing.get(identifier)
+        if identifier is not None and instance is None:
+            raise serializers.ValidationError('A nested item does not belong to its parent.')
+        if identifier is None and match:
+            instance = match(existing.values(), data)
+        if instance:
+            if instance.pk in retained:
+                raise serializers.ValidationError('A nested item was supplied more than once.')
+            retained.add(instance.pk)
+        updates.append((instance, data))
+
+    relation.exclude(pk__in=retained).delete()
+    occupied = {existing[pk].order for pk in retained} | {data['order'] for _, data in updates}
+    temporary_orders = (order for order in range(32768) if order not in occupied)
+    for instance, data in updates:
+        if instance and instance.order != data['order']:
+            temporary_order = next(temporary_orders, None)
+            if temporary_order is None:
+                raise serializers.ValidationError('Too many ordered items to move at once.')
+            relation.filter(pk=instance.pk).update(order=temporary_order)
+    for instance, data in updates:
+        if instance:
+            serializer.update(instance, data)
+        else:
+            serializer.create({relation.field.name: relation.instance, **data})
+
+
+class AvailableExerciseField(serializers.PrimaryKeyRelatedField):
+    def get_queryset(self):
+        request = self.context.get('request')
+        visible = Q(is_custom=False)
+        if request and request.user.is_authenticated:
+            visible |= Q(created_by_id=request.user.pk)
+        return Exercise.objects.filter(visible)
+
+
 class ProgramExerciseSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=2**63 - 1)
     exercise = ExerciseSerializer(read_only=True)
-    exercise_id = serializers.PrimaryKeyRelatedField(
-        queryset=Exercise.objects.all(),
+    exercise_id = AvailableExerciseField(
         source='exercise',
         write_only=True,
     )
@@ -32,22 +77,16 @@ class ProgramExerciseSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['created_at', 'updated_at']
 
-    def validate_exercise(self, exercise):
-        request = self.context.get('request')
-        if exercise.is_custom and (
-            not request or exercise.created_by_id != request.user.id
-        ):
-            raise serializers.ValidationError('This exercise is not available to you.')
-        return exercise
-
     def validate(self, attrs):
+        if not self.instance and attrs.get('id') is not None and not {'target_reps_min', 'target_reps_max'} <= attrs.keys():
+            return attrs
         minimum = attrs.get(
             'target_reps_min',
-            getattr(self.instance, 'target_reps_min', None),
+            getattr(self.instance, 'target_reps_min', 8),
         )
         maximum = attrs.get(
             'target_reps_max',
-            getattr(self.instance, 'target_reps_max', None),
+            getattr(self.instance, 'target_reps_max', 12),
         )
         if minimum is not None and maximum is not None and maximum < minimum:
             raise serializers.ValidationError(
@@ -55,8 +94,22 @@ class ProgramExerciseSerializer(serializers.ModelSerializer):
             )
         return attrs
 
+    def create(self, validated_data):
+        validated_data.pop('id', None)
+        self.validate(validated_data)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        validated_data.pop('id', None)
+        minimum = validated_data.get('target_reps_min', instance.target_reps_min)
+        maximum = validated_data.get('target_reps_max', instance.target_reps_max)
+        if maximum < minimum:
+            raise serializers.ValidationError({'target_reps_max': 'Maximum reps must be greater than or equal to minimum reps.'})
+        return super().update(instance, validated_data)
+
 
 class ProgramDaySerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=2**63 - 1)
     exercises = ProgramExerciseSerializer(many=True, required=False)
     day_of_week_display = serializers.CharField(
         source='get_day_of_week_display',
@@ -90,33 +143,59 @@ class ProgramDaySerializer(serializers.ModelSerializer):
             getattr(self.instance, 'is_rest_day', False),
         )
         exercises = attrs.get('exercises')
+        if exercises is None and self.instance and is_rest_day and self.instance.exercises.exists():
+            raise serializers.ValidationError({'exercises': 'Remove the exercises before making this a rest day.'})
         if is_rest_day and exercises:
             raise serializers.ValidationError(
                 {'exercises': 'Rest days cannot contain exercises.'}
             )
         return attrs
 
+    def validate_exercises(self, items):
+        orders = [item.get('order', index) for index, item in enumerate(items)]
+        if len(orders) != len(set(orders)):
+            raise serializers.ValidationError('Exercise order values must be unique.')
+        exercises = [item['exercise'].pk for item in items if 'exercise' in item]
+        if len(exercises) != len(set(exercises)):
+            raise serializers.ValidationError('An exercise can only appear once per workout day.')
+        if len(exercises) != len(items):
+            raise serializers.ValidationError('Each planned exercise requires an exercise ID.')
+        return items
+
+    @transaction.atomic
     def create(self, validated_data):
         exercise_data = validated_data.pop('exercises', [])
+        validated_data.pop('id', None)
+        if 'name' not in validated_data:
+            raise serializers.ValidationError({'name': 'Workout day name is required.'})
         day = ProgramDay.objects.create(**validated_data)
         self._replace_exercises(day, exercise_data)
         return day
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         exercise_data = validated_data.pop('exercises', None)
+        validated_data.pop('id', None)
         for field, value in validated_data.items():
             setattr(instance, field, value)
+        if instance.is_rest_day and (exercise_data or (exercise_data is None and instance.exercises.exists())):
+            raise serializers.ValidationError({'exercises': 'Rest days cannot contain exercises.'})
         instance.save()
         if exercise_data is not None:
             self._replace_exercises(instance, exercise_data)
         return instance
 
-    @staticmethod
-    def _replace_exercises(day, exercise_data):
-        day.exercises.all().delete()
-        for index, item in enumerate(exercise_data):
-            item.setdefault('order', index)
-            ProgramExercise.objects.create(program_day=day, **item)
+    def _replace_exercises(self, day, exercise_data):
+        def match_exercise(existing, data):
+            return next((item for item in existing if item.exercise_id == data['exercise'].pk), None)
+
+        existing = {item.pk: item.exercise_id for item in day.exercises.all()}
+        for data in exercise_data:
+            if data.get('id') is not None and existing.get(data['id']) != data['exercise'].pk:
+                raise serializers.ValidationError({'exercises': 'The planned exercise ID does not match this exercise.'})
+        save_ordered_children(
+            day.exercises, exercise_data, ProgramExerciseSerializer(context=self.context), match_exercise,
+        )
 
 
 class WorkoutProgramSerializer(serializers.ModelSerializer):
@@ -166,7 +245,7 @@ class WorkoutProgramSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         days_data = validated_data.pop('days', [])
         program = WorkoutProgram.objects.create(**validated_data)
-        self._replace_days(program, days_data)
+        self._save_days(program, days_data)
         return program
 
     @transaction.atomic
@@ -176,12 +255,14 @@ class WorkoutProgramSerializer(serializers.ModelSerializer):
             setattr(instance, field, value)
         instance.save()
         if days_data is not None:
-            instance.days.all().delete()
-            self._replace_days(instance, days_data)
+            self._save_days(instance, days_data)
         return instance
 
-    def _replace_days(self, program, days_data):
-        day_serializer = ProgramDaySerializer(context=self.context)
-        for index, day_data in enumerate(days_data):
-            day_data.setdefault('order', index)
-            day_serializer.create({'program': program, **day_data})
+    def _save_days(self, program, days_data):
+        def match_day(existing, data):
+            candidates = [day for day in existing if day.name == data.get('name')]
+            return candidates[0] if len(candidates) == 1 else None
+
+        # Older Android builds omit all nested IDs.
+        legacy_match = match_day if not any('id' in day for day in days_data) else None
+        save_ordered_children(program.days, days_data, ProgramDaySerializer(context=self.context), legacy_match)

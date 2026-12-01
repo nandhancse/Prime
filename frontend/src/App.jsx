@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
-import NativeBackHandler from './components/NativeBackHandler.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import DevStatusPage from './pages/DevStatusPage.jsx'
@@ -29,7 +28,6 @@ const ProgressPage = lazy(() => import('./pages/ProgressPage.jsx'))
 function App() {
   return (
     <AuthProvider>
-      <NativeBackHandler />
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />

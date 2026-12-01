@@ -1,5 +1,5 @@
 import { getApiMessage } from '../api/errors.js'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { activateProgram, deleteProgram, getProgram } from '../api/programs.js'
 import { startWorkout } from '../api/workouts.js'
@@ -11,8 +11,13 @@ import PageHeader from '../components/PageHeader.jsx'
 
 function ProgramDetailPage() {
   const { programId } = useParams()
+  return <ProgramDetail key={programId} programId={programId} />
+}
+
+function ProgramDetail({ programId }) {
   const [program, setProgram] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const [error, setError] = useState('')
@@ -20,22 +25,22 @@ function ProgramDetailPage() {
   const location = useLocation()
   const navigate = useNavigate()
 
-  const loadProgram = useCallback(async () => {
-    try {
-      setProgram(await getProgram(programId))
-    } catch (error) {
-      setError(getApiMessage(error, 'This workout program could not be loaded.'))
-    } finally {
-      setLoading(false)
-    }
-  }, [programId])
-
-  useEffect(() => { loadProgram() }, [loadProgram])
+  useEffect(() => {
+    const request = new AbortController()
+    getProgram(programId, request.signal).then((result) => {
+      if (!request.signal.aborted) setProgram(result)
+    }).catch((error) => {
+      if (!request.signal.aborted) setError(getApiMessage(error, 'This workout program could not be loaded.'))
+    }).finally(() => {
+      if (!request.signal.aborted) setLoading(false)
+    })
+    return () => request.abort()
+  }, [programId, loadAttempt])
 
   function reload() {
     setLoading(true)
     setError('')
-    loadProgram()
+    setLoadAttempt((attempt) => attempt + 1)
   }
 
   async function handleActivate() {

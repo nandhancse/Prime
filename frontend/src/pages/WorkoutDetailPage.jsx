@@ -1,5 +1,5 @@
 import { getApiMessage } from '../api/errors.js'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { getWorkout } from '../api/workouts.js'
 import ErrorMessage from '../components/ErrorMessage.jsx'
@@ -10,30 +10,35 @@ import { displayWeight, formatDate, formatDuration, formatVolume } from '../util
 
 
 function WorkoutDetailPage() {
+  const { sessionId } = useParams()
+  return <WorkoutDetail key={sessionId} sessionId={sessionId} />
+}
+
+function WorkoutDetail({ sessionId }) {
   const { user } = useAuth()
   const unit = user.preferred_weight_unit || 'kg'
-  const { sessionId } = useParams()
   const [workout, setWorkout] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [error, setError] = useState('')
   const location = useLocation()
 
-  const loadWorkout = useCallback(async () => {
-    try {
-      setWorkout(await getWorkout(sessionId))
-    } catch (error) {
-      setError(getApiMessage(error, 'The completed workout could not be loaded.'))
-    } finally {
-      setLoading(false)
-    }
-  }, [sessionId])
-
-  useEffect(() => { loadWorkout() }, [loadWorkout])
+  useEffect(() => {
+    const request = new AbortController()
+    getWorkout(sessionId, request.signal).then((result) => {
+      if (!request.signal.aborted) setWorkout(result)
+    }).catch((error) => {
+      if (!request.signal.aborted) setError(getApiMessage(error, 'The completed workout could not be loaded.'))
+    }).finally(() => {
+      if (!request.signal.aborted) setLoading(false)
+    })
+    return () => request.abort()
+  }, [sessionId, loadAttempt])
 
   function reload() {
     setLoading(true)
     setError('')
-    loadWorkout()
+    setLoadAttempt((attempt) => attempt + 1)
   }
 
   if (loading) return <main className="app-page"><LoadingSpinner label="Loading workout details..." /></main>

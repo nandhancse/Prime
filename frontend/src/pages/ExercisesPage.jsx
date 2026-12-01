@@ -7,7 +7,7 @@ import {
   getMuscleGroups,
   updateExercise,
 } from '../api/exercises.js'
-import { getApiErrors } from '../api/errors.js'
+import { getApiErrors, getApiMessage } from '../api/errors.js'
 import ConfirmModal from '../components/ConfirmModal.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import ErrorMessage from '../components/ErrorMessage.jsx'
@@ -30,6 +30,10 @@ function ExercisesPage() {
   const [filters, setFilters] = useState({ search: '', primary_muscle: '', equipment: '', custom: '' })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [libraryError, setLibraryError] = useState('')
+  const [metadataError, setMetadataError] = useState('')
+  const [libraryAttempt, setLibraryAttempt] = useState(0)
+  const [metadataAttempt, setMetadataAttempt] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [editingExercise, setEditingExercise] = useState(null)
   const [formData, setFormData] = useState(emptyForm)
@@ -38,47 +42,51 @@ function ExercisesPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [message, setMessage] = useState('')
 
-  const loadMetadata = useCallback(async () => {
+  const loadMetadata = useCallback(async (signal) => {
     try {
       const [muscles, equipmentItems] = await Promise.all([
-        getMuscleGroups(),
-        getEquipment(),
+        getMuscleGroups(signal),
+        getEquipment(signal),
       ])
+      if (signal.aborted) return
       setMuscleGroups(muscles)
       setEquipment(equipmentItems)
-    } catch {
-      setError('The exercise filters could not be loaded.')
+    } catch (error) {
+      if (!signal.aborted) setMetadataError(getApiMessage(error, 'The exercise filters could not be loaded.'))
     }
   }, [])
 
-  const loadExercises = useCallback(async (activeFilters = filters) => {
-    setLoading(true)
-    setError('')
+  const loadExercises = useCallback(async (activeFilters, signal) => {
     try {
-      const data = await getExercises(activeFilters)
-      setExercises(data)
-    } catch {
-      setError('The exercise library could not be loaded.')
+      const data = await getExercises(activeFilters, signal)
+      if (!signal.aborted) setExercises(data)
+    } catch (error) {
+      if (!signal.aborted) setLibraryError(getApiMessage(error, 'The exercise library could not be loaded.'))
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [filters])
+  }, [])
 
   useEffect(() => {
-    loadMetadata()
-  }, [loadMetadata])
+    const request = new AbortController()
+    loadMetadata(request.signal)
+    return () => request.abort()
+  }, [loadMetadata, metadataAttempt])
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => loadExercises(filters), 250)
-    return () => window.clearTimeout(timeout)
-  }, [filters, loadExercises])
+    const request = new AbortController()
+    const timeout = window.setTimeout(() => loadExercises(filters, request.signal), 250)
+    return () => {
+      window.clearTimeout(timeout)
+      request.abort()
+    }
+  }, [filters, loadExercises, libraryAttempt])
 
   useEffect(() => {
     if (!formOpen) return undefined
     function closeOnNativeBack(event) {
-      if (submitting) return
       event.preventDefault()
-      setFormOpen(false)
+      if (!submitting) setFormOpen(false)
     }
     window.addEventListener('prime:native-back', closeOnNativeBack)
     return () => window.removeEventListener('prime:native-back', closeOnNativeBack)
@@ -86,7 +94,15 @@ function ExercisesPage() {
 
   function updateFilter(event) {
     const { name, value } = event.target
+    setLibraryError('')
+    setLoading(true)
     setFilters((current) => ({ ...current, [name]: value }))
+  }
+
+  function reloadExercises() {
+    setLibraryError('')
+    setLoading(true)
+    setLibraryAttempt((attempt) => attempt + 1)
   }
 
   function openCreateForm() {
@@ -146,7 +162,7 @@ function ExercisesPage() {
         setMessage('Custom exercise created.')
       }
       setFormOpen(false)
-      await loadExercises(filters)
+      reloadExercises()
     } catch (requestError) {
       setFormErrors(getApiErrors(requestError, 'The exercise could not be saved.'))
     } finally {
@@ -161,10 +177,10 @@ function ExercisesPage() {
       await deleteExercise(deleteTarget.id)
       setDeleteTarget(null)
       setMessage('Custom exercise deleted.')
-      await loadExercises(filters)
+      reloadExercises()
     } catch (requestError) {
       setDeleteTarget(null)
-      setError(getApiErrors(requestError, 'The exercise could not be deleted.').form)
+      setError(getApiMessage(requestError, 'The exercise could not be deleted.'))
     } finally {
       setSubmitting(false)
     }
@@ -175,7 +191,7 @@ function ExercisesPage() {
       <PageHeader
         title="Exercises"
         actions={(
-          <button className="button button-primary" type="button" onClick={openCreateForm}>
+          <button className="button button-primary" type="button" onClick={openCreateForm} disabled={!muscleGroups.length || !equipment.length}>
             + Custom
           </button>
         )}
@@ -215,12 +231,17 @@ function ExercisesPage() {
         </section>
       </details>
 
-      <ErrorMessage message={error} onRetry={() => loadExercises(filters)} />
-      {loading ? (
+      <ErrorMessage message={error} />
+      <ErrorMessage message={metadataError} onRetry={() => {
+        setMetadataError('')
+        setMetadataAttempt((attempt) => attempt + 1)
+      }} />
+      <ErrorMessage message={libraryError} onRetry={reloadExercises} />
+      {!libraryError && (loading ? (
         <LoadingSpinner label="Loading exercise library..." />
       ) : exercises.length === 0 ? (
-        <EmptyState title="No exercises found." message="Clear a filter or add one.">
-          <button className="button button-primary" type="button" onClick={openCreateForm}>Create exercise</button>
+        <EmptyState title={Object.values(filters).some(Boolean) ? 'No exercises match your filters.' : 'The exercise library is empty.'}>
+          <button className="button button-primary" type="button" onClick={openCreateForm} disabled={!muscleGroups.length || !equipment.length}>Create exercise</button>
         </EmptyState>
       ) : (
         <section className="exercise-grid" aria-label="Exercises">
@@ -241,7 +262,7 @@ function ExercisesPage() {
             </article>
           ))}
         </section>
-      )}
+      ))}
 
       {formOpen && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => !submitting && setFormOpen(false)}>

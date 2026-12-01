@@ -1,9 +1,13 @@
+from io import StringIO
+
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .models import Equipment, Exercise, MuscleGroup
+from .starter_library_v1 import EQUIPMENT, EXERCISES, MUSCLE_GROUPS
 
 
 User = get_user_model()
@@ -13,13 +17,9 @@ class ExerciseApiTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user('owner', password='StrongPassword123')
         self.other_user = User.objects.create_user('other', password='StrongPassword123')
-        self.muscle = MuscleGroup.objects.create(name='Chest')
-        self.equipment = Equipment.objects.create(name='Barbell')
-        self.system_exercise = Exercise.objects.create(
-            name='Barbell Bench Press',
-            primary_muscle=self.muscle,
-            equipment=self.equipment,
-        )
+        self.muscle = MuscleGroup.objects.get(name='Chest')
+        self.equipment = Equipment.objects.get(name='Barbell')
+        self.system_exercise = Exercise.objects.get(name='Barbell Bench Press', is_custom=False)
         self.other_custom_exercise = Exercise.objects.create(
             name='Other User Press',
             primary_muscle=self.muscle,
@@ -89,3 +89,37 @@ class ExerciseApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertTrue(Exercise.objects.filter(pk=self.system_exercise.id).exists())
+
+    def test_seed_fills_empty_library_and_keeps_existing_rows(self):
+        Exercise.objects.all().delete()
+        Equipment.objects.all().delete()
+        MuscleGroup.objects.all().delete()
+        call_command('seed_exercises', stdout=StringIO())
+        exercise = Exercise.objects.get(name='Barbell Bench Press', is_custom=False)
+        exercise.secondary_muscles.add(MuscleGroup.objects.get(name='Triceps'))
+        call_command('seed_exercises', stdout=StringIO())
+        self.assertEqual(MuscleGroup.objects.count(), len(MUSCLE_GROUPS))
+        self.assertEqual(Equipment.objects.count(), len(EQUIPMENT))
+        self.assertEqual(Exercise.objects.count(), len(EXERCISES))
+        self.assertEqual(Exercise.objects.get(name=exercise.name).id, exercise.id)
+        self.assertEqual(list(exercise.secondary_muscles.values_list('name', flat=True)), ['Triceps'])
+
+    def test_foreign_custom_exercise_is_hidden_from_detail_and_delete(self):
+        url = reverse('exercise-detail', args=[self.other_custom_exercise.id])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.client.force_authenticate(self.other_user)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_changing_primary_muscle_removes_it_from_existing_secondary_muscles(self):
+        exercise = Exercise.objects.create(
+            name='My press', primary_muscle=self.muscle, equipment=self.equipment,
+            is_custom=True, created_by=self.user,
+        )
+        shoulders = MuscleGroup.objects.get(name='Shoulders')
+        triceps = MuscleGroup.objects.get(name='Triceps')
+        exercise.secondary_muscles.add(shoulders, triceps)
+        url = reverse('exercise-detail', args=[exercise.id])
+        result = self.client.patch(url, {'primary_muscle_id': shoulders.id}, format='json')
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([item['id'] for item in result.data['secondary_muscles']], [triceps.id])

@@ -1,4 +1,3 @@
-from django.db.models import Q
 from rest_framework import serializers
 
 from .models import Equipment, Exercise, MuscleGroup
@@ -79,8 +78,10 @@ class ExerciseSerializer(serializers.ModelSerializer):
         return name
 
     def validate(self, attrs):
-        primary = attrs.get('primary_muscle')
-        secondary = attrs.get('secondary_muscles', [])
-        if primary and primary in secondary:
-            attrs['secondary_muscles'] = [item for item in secondary if item != primary]
+        primary = attrs.get('primary_muscle', getattr(self.instance, 'primary_muscle', None))
+        secondary = attrs.get('secondary_muscles')
+        if secondary is None and self.instance and 'primary_muscle' in attrs:
+            secondary = self.instance.secondary_muscles.all()
+        if secondary is not None and primary in secondary:
+            attrs['secondary_muscles'] = [item for item in secondary if item.pk != primary.pk]
         return attrs

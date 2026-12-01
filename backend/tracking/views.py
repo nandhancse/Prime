@@ -2,11 +2,13 @@ from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import ValidationError
+from rest_framework.fields import DateField
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -52,15 +54,31 @@ class BodyMeasurementViewSet(viewsets.ModelViewSet):
         start = self.request.query_params.get('start')
         end = self.request.query_params.get('end')
         if start:
-            queryset = queryset.filter(date__gte=start)
+            queryset = queryset.filter(date__gte=DateField().run_validation(start))
         if end:
-            queryset = queryset.filter(date__lte=end)
+            queryset = queryset.filter(date__lte=DateField().run_validation(end))
         return queryset
 
-    @transaction.atomic
     def perform_create(self, serializer):
-        measurement = serializer.save(user=self.request.user)
-        award_measurement_xp(measurement)
+        try:
+            with transaction.atomic():
+                measurement = serializer.save(user=self.request.user)
+                award_measurement_xp(measurement)
+        except IntegrityError as error:
+            self.raise_duplicate_measurement(serializer.validated_data['date'], error)
+
+    def perform_update(self, serializer):
+        try:
+            with transaction.atomic():
+                serializer.save()
+        except IntegrityError as error:
+            date = serializer.validated_data.get('date', serializer.instance.date)
+            self.raise_duplicate_measurement(date, error, exclude_pk=serializer.instance.pk)
+
+    def raise_duplicate_measurement(self, date, error, exclude_pk=None):
+        if BodyMeasurement.objects.filter(user=self.request.user, date=date).exclude(pk=exclude_pk).exists():
+            raise ValidationError({'date': 'You already have a measurement for this date.'}) from error
+        raise error
 
 
 class XPSummaryView(APIView):
@@ -137,9 +155,15 @@ class DashboardAnalyticsView(APIView):
             'days__exercises__exercise__equipment',
             'days__exercises__exercise__secondary_muscles',
         ).first()
+        last_program_day = None
+        if active_program:
+            last_program_day = WorkoutSession.objects.filter(
+                user=user, program=active_program, status=WorkoutSession.Status.COMPLETED,
+                program_day__isnull=False,
+            ).order_by('-completed_at', '-id').values_list('program_day_id', flat=True).first()
 
         measurements = list(BodyMeasurement.objects.filter(user=user)[:2])
-        latest_weight = float(measurements[0].body_weight_kg) if measurements else None
+        latest_weight = measurements[0].body_weight_kg if measurements else profile.current_weight_kg
         weight_change = None
         if len(measurements) == 2:
             weight_change = float(measurements[0].body_weight_kg - measurements[1].body_weight_kg)
@@ -170,6 +194,7 @@ class DashboardAnalyticsView(APIView):
                 WorkoutSessionSerializer(active_workout, context={'request': request}).data
                 if active_workout else None
             ),
+            'last_completed_program_day_id': last_program_day,
             'recent_workouts': WorkoutSessionSerializer(
                 recent_workouts,
                 many=True,
@@ -188,7 +213,7 @@ class DashboardAnalyticsView(APIView):
                 ],
             },
             'progress_summary': {
-                'latest_body_weight_kg': latest_weight,
+                'latest_body_weight_kg': float(latest_weight) if latest_weight is not None else None,
                 'weight_change_kg': weight_change,
                 'recent_records': PersonalRecordSerializer(recent_records, many=True).data,
             },

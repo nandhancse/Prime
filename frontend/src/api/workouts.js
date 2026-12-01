@@ -6,8 +6,8 @@ export async function getWorkoutHistory(params = {}) {
   return response.data
 }
 
-export async function getWorkout(id) {
-  const response = await api.get(`workouts/${id}/`)
+export async function getWorkout(id, signal) {
+  const response = await api.get(`workouts/${id}/`, { signal })
   return response.data
 }
 

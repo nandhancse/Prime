@@ -1,4 +1,5 @@
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone as utc_timezone
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -20,12 +21,10 @@ class TrackingApiTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user('tracker', password='StrongPassword123')
         self.other_user = User.objects.create_user('other-tracker', password='StrongPassword123')
-        muscle = MuscleGroup.objects.create(name='Glutes')
-        equipment = Equipment.objects.create(name='Barbell')
-        self.exercise = Exercise.objects.create(
-            name='Barbell Hip Thrust',
-            primary_muscle=muscle,
-            equipment=equipment,
+        muscle, _ = MuscleGroup.objects.get_or_create(name='Glutes')
+        equipment, _ = Equipment.objects.get_or_create(name='Barbell')
+        self.exercise, _ = Exercise.objects.get_or_create(
+            name='Hip Thrust', is_custom=False, defaults={'primary_muscle': muscle, 'equipment': equipment},
         )
         self.client.force_authenticate(self.user)
 
@@ -63,6 +62,38 @@ class TrackingApiTests(APITestCase):
 
     def complete(self, workout):
         return self.client.post(reverse('workout-complete', args=[workout.id]), {}, format='json')
+
+    def test_measurement_dates_are_local_and_duplicate_dates_are_validation_errors(self):
+        timestamp = datetime(2026, 1, 1, 20, tzinfo=utc_timezone.utc)
+        uri = reverse('body-measurement-list')
+        data = {'date': '2026-01-02', 'body_weight_kg': '75.00'}
+        with patch('django.utils.timezone.now', return_value=timestamp):
+            self.assertEqual(self.client.post(uri, data, format='json').status_code, 400)
+            headers = {'HTTP_X_PRIME_TIMEZONE': 'Asia/Kolkata'}
+            self.assertEqual(self.client.post(uri, data, format='json', **headers).status_code, 201)
+            duplicate = self.client.post(uri, data, format='json', **headers)
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn('already have', duplicate.data['date'][0])
+        self.assertEqual(BodyMeasurement.objects.filter(user=self.user).count(), 1)
+        self.assertEqual(self.client.get(uri, {'start': 'invalid'}).status_code, 400)
+
+    def test_large_valid_set_volume_can_be_recorded(self):
+        workout = self.create_active_workout(weight='999999.99', reps=32767, all_sets=False)
+        self.assertEqual(self.complete(workout).status_code, 200)
+        record = PersonalRecord.objects.get(workout_session=workout, record_type='set_volume')
+        self.assertEqual(str(record.record_value), '32766999672.33')
+
+    def test_history_and_records_keep_exercise_names_after_custom_exercise_deletion(self):
+        custom = Exercise.objects.create(
+            name='Private tempo thrust', primary_muscle=self.exercise.primary_muscle,
+            equipment=self.exercise.equipment, is_custom=True, created_by=self.user,
+        )
+        workout = self.create_active_workout()
+        workout.exercises.update(exercise=custom, exercise_name=custom.name)
+        self.assertEqual(self.complete(workout).status_code, 200)
+        self.assertEqual(self.client.delete(reverse('exercise-detail', args=[custom.id])).status_code, 204)
+        self.assertEqual(self.client.get(reverse('workout-detail', args=[workout.id])).data['exercises'][0]['exercise_name'], custom.name)
+        self.assertTrue(PersonalRecord.objects.filter(workout_session=workout, exercise__isnull=True, exercise_name=custom.name).exists())
 
     def test_completion_detects_weight_and_estimated_one_rep_max_records(self):
         workout = self.create_active_workout(weight='100.00', reps=10)
@@ -105,7 +136,7 @@ class TrackingApiTests(APITestCase):
         self.assertEqual(list_response.data, [])
         self.assertEqual(detail_response.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_workout_xp_is_awarded_once_and_repeated_completion_is_rejected(self):
+    def test_workout_xp_is_awarded_once_when_completion_is_retried(self):
         workout = self.create_active_workout()
 
         first_response = self.complete(workout)
@@ -113,7 +144,8 @@ class TrackingApiTests(APITestCase):
         second_response = self.complete(workout)
 
         self.assertEqual(first_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(second_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(second_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(second_response.data['completion_summary'], first_response.data['completion_summary'])
         self.assertEqual(XPTransaction.objects.filter(user=self.user).count(), transaction_count)
         self.assertEqual(
             XPTransaction.objects.filter(

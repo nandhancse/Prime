@@ -1,10 +1,10 @@
 from django.db import transaction
-from django.db.models import Max
-from django.shortcuts import get_object_or_404
+from django.db.models import Max, Sum
 from django.utils import timezone
-from rest_framework import generics, status, viewsets
+from rest_framework import generics, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -21,6 +21,10 @@ def session_queryset(user):
         'exercises__sets',
         'personal_records',
     )
+
+
+def lock_session(user, pk):
+    return get_object_or_404(WorkoutSession.objects.select_for_update(), pk=pk, user=user)
 
 
 class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
@@ -47,9 +51,12 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=['post'])
     @transaction.atomic
     def start(self, request):
-        program_day_id = request.data.get('program_day_id')
-        if not program_day_id:
-            raise ValidationError({'program_day_id': 'This field is required.'})
+        fields = serializers.Serializer(data=request.data)
+        fields.fields['program_day_id'] = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+        fields.is_valid(raise_exception=True)
+        program_day_id = fields.validated_data['program_day_id']
+        # Lock an existing row even for the first start, when there is no session to lock.
+        request.user.__class__.objects.select_for_update(no_key=True).get(pk=request.user.pk)
 
         day = get_object_or_404(
             ProgramDay.objects.select_related('program').prefetch_related(
@@ -58,11 +65,6 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
             pk=program_day_id,
             program__user=request.user,
         )
-        if day.is_rest_day:
-            raise ValidationError({'program_day_id': 'A rest day cannot be started.'})
-        if not day.exercises.exists():
-            raise ValidationError({'program_day_id': 'Add at least one exercise before starting.'})
-
         active_session = WorkoutSession.objects.select_for_update().filter(
             user=request.user,
             status=WorkoutSession.Status.IN_PROGRESS,
@@ -75,6 +77,12 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
                 {'detail': 'Finish or cancel your active workout before starting another.'}
             )
 
+        if day.is_rest_day:
+            raise ValidationError({'program_day_id': 'A rest day cannot be started.'})
+        planned_exercises = list(day.exercises.all())
+        if not planned_exercises:
+            raise ValidationError({'program_day_id': 'Add at least one exercise before starting.'})
+
         workout = WorkoutSession.objects.create(
             user=request.user,
             program=day.program,
@@ -83,9 +91,7 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
             name=day.name,
         )
 
-        for planned_exercise in day.exercises.select_related(
-            'exercise__primary_muscle'
-        ).order_by('order'):
+        for planned_exercise in planned_exercises:
             workout_exercise = WorkoutExercise.objects.create(
                 workout_session=workout,
                 exercise=planned_exercise.exercise,
@@ -116,16 +122,14 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['post'])
     @transaction.atomic
     def complete(self, request, pk=None):
-        workout = WorkoutSession.objects.select_for_update().filter(
-            pk=pk,
-            user=request.user,
-        ).first()
-        if not workout:
-            from rest_framework.exceptions import NotFound
-
-            raise NotFound()
+        workout = lock_session(request.user, pk)
+        if workout.status == WorkoutSession.Status.COMPLETED:
+            return self.completion_response(workout)
         if workout.status != WorkoutSession.Status.IN_PROGRESS:
             raise ValidationError({'detail': 'Only an active workout can be completed.'})
+        notes = request.data.get('notes', workout.notes)
+        if not isinstance(notes, str):
+            raise ValidationError({'notes': 'Notes must be text.'})
 
         completed_at = timezone.now()
         workout.status = WorkoutSession.Status.COMPLETED
@@ -134,7 +138,7 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
             0,
             int((completed_at - workout.started_at).total_seconds()),
         )
-        workout.notes = request.data.get('notes', workout.notes)
+        workout.notes = notes
         workout.save(
             update_fields=[
                 'status',
@@ -145,25 +149,30 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
             ]
         )
 
-        from tracking.serializers import PersonalRecordSerializer
         from tracking.services import award_workout_xp, detect_personal_records
 
         personal_records = detect_personal_records(workout)
-        xp_transactions = award_workout_xp(workout, personal_records)
-        workout = session_queryset(request.user).get(pk=workout.pk)
+        award_workout_xp(workout, personal_records)
+        return self.completion_response(workout)
+
+    def completion_response(self, workout):
+        from tracking.serializers import PersonalRecordSerializer
+
+        workout = session_queryset(workout.user).get(pk=workout.pk)
         response_data = self.get_serializer(workout).data
         response_data['completion_summary'] = {
             'new_personal_records': PersonalRecordSerializer(
-                personal_records,
+                workout.personal_records.all(),
                 many=True,
             ).data,
-            'xp_awarded': sum(item.amount for item in xp_transactions),
+            'xp_awarded': workout.xp_transactions.aggregate(total=Sum('amount'))['total'] or 0,
         }
         return Response(response_data)
 
     @action(detail=True, methods=['post'])
+    @transaction.atomic
     def cancel(self, request, pk=None):
-        workout = self.get_object()
+        workout = lock_session(request.user, pk)
         if workout.status != WorkoutSession.Status.IN_PROGRESS:
             raise ValidationError({'detail': 'Only an active workout can be cancelled.'})
 
@@ -181,8 +190,9 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(self.get_serializer(workout).data)
 
     @action(detail=True, methods=['patch'], url_path='notes')
+    @transaction.atomic
     def update_notes(self, request, pk=None):
-        workout = self.get_object()
+        workout = lock_session(request.user, pk)
         if workout.status != WorkoutSession.Status.IN_PROGRESS:
             raise ValidationError({'detail': 'Only an active workout can be edited.'})
         notes = request.data.get('notes', '')
@@ -202,6 +212,20 @@ class WorkoutSetDetailView(generics.RetrieveUpdateDestroyAPIView):
         return WorkoutSet.objects.filter(
             workout_exercise__workout_session__user=self.request.user
         ).select_related('workout_exercise__workout_session')
+
+    def get_object(self):
+        if self.request.method in ('PATCH', 'PUT', 'DELETE'):
+            instance = super().get_object()
+            lock_session(self.request.user, instance.workout_exercise.workout_session_id)
+        return super().get_object()
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     def perform_destroy(self, instance):
         if instance.workout_exercise.workout_session.status != WorkoutSession.Status.IN_PROGRESS:
@@ -224,12 +248,15 @@ class WorkoutSetCreateView(generics.CreateAPIView):
             pk=self.kwargs['exercise_id'],
             workout_session__user=request.user,
         )
-        if workout_exercise.workout_session.status != WorkoutSession.Status.IN_PROGRESS:
+        session = lock_session(request.user, workout_exercise.workout_session_id)
+        if session.status != WorkoutSession.Status.IN_PROGRESS:
             raise ValidationError('Sets can only be added while the workout is in progress.')
 
         last_number = workout_exercise.sets.aggregate(
             maximum=Max('set_number')
         )['maximum'] or 0
+        if last_number >= 32767:
+            raise ValidationError('This exercise has reached the set limit.')
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         workout_set = serializer.save(

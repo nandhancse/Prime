@@ -1,56 +1,105 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Circle, Trash2 } from 'lucide-react'
-import { displayWeight, storedWeight } from '../utils/format.js'
+import { getApiMessage } from '../api/errors.js'
+import { displayWeight } from '../utils/format.js'
+import { draftPayload, readSetDraft } from '../utils/workoutDraft.js'
 
 
-function WorkoutSetRow({ workoutSet, unit = 'kg', restSeconds, onSave, onCompleted, onRequestRemove }) {
-  const [weight, setWeight] = useState(String(Number(displayWeight(workoutSet.weight, unit).toFixed(2))))
-  const [reps, setReps] = useState(String(workoutSet.reps))
+function WorkoutSetRow({ workoutSet, draftKey, unit, restSeconds, registerSave, onSave, onCompleted, onRequestRemove, disabled }) {
+  const [inputs, setInputs] = useState(() => readSetDraft(draftKey) || {
+    weight: String(Number(displayWeight(workoutSet.weight, unit).toFixed(2))),
+    reps: String(workoutSet.reps),
+    unit,
+  })
   const [status, setStatus] = useState('')
-  const saveQueue = useRef(Promise.resolve())
+  const queue = useRef(Promise.resolve())
+  const togglePending = useRef(false)
+  const saved = useRef(workoutSet)
+  const draft = useRef(inputs)
 
-  function save(changes = {}) {
-    const payload = {
-      weight: weight === '' ? 0 : Number(storedWeight(weight, unit).toFixed(2)),
-      reps: reps === '' ? 0 : Number(reps),
-      ...changes,
-    }
-
-    setStatus('Saving...')
-    saveQueue.current = saveQueue.current
-      .catch(() => undefined)
-      .then(() => onSave(workoutSet.id, payload))
-      .then(() => {
-        setStatus('Saved')
-        if (changes.is_completed === true) onCompleted(restSeconds)
-      })
-      .catch(() => setStatus('Save failed'))
-
-    return saveQueue.current
+  function updateInput(field, value) {
+    const updated = { ...draft.current, [field]: value }
+    draft.current = updated
+    localStorage.setItem(draftKey, JSON.stringify(updated))
+    setInputs(updated)
   }
 
-  function saveIfChanged() {
-    if (Number(storedWeight(weight, unit).toFixed(2)) !== Number(workoutSet.weight) || Number(reps) !== Number(workoutSet.reps)) {
-      save()
+  const save = useCallback((changes = {}) => {
+    const snapshot = JSON.stringify(draft.current)
+    const input = draft.current
+    const pending = queue.current.catch(() => undefined).then(async () => {
+      let payload
+      try {
+        payload = draftPayload(input, input.unit || unit)
+      } catch (error) {
+        setStatus(error.message)
+        throw error
+      }
+
+      const completion = changes.is_completed ?? input.is_completed
+      const completionChanged = completion !== undefined && completion !== saved.current.is_completed
+      const unchanged = payload.weight === Number(saved.current.weight) && payload.reps === saved.current.reps
+      if (!unchanged || completionChanged) {
+        setStatus('Saving...')
+        try {
+          saved.current = await onSave(workoutSet.id, { ...payload, is_completed: completion })
+        } catch (error) {
+          setStatus(getApiMessage(error, 'The set could not be saved.'))
+          throw error
+        }
+        setStatus('Saved')
+        if (completionChanged && completion) onCompleted(restSeconds)
+      }
+      if (localStorage.getItem(draftKey) === snapshot) {
+        localStorage.removeItem(draftKey)
+        const { weight, reps, unit } = draft.current
+        draft.current = { weight, reps, unit }
+      }
+      return saved.current
+    })
+    queue.current = pending
+    return pending
+  }, [draftKey, onCompleted, onSave, restSeconds, unit, workoutSet.id])
+
+  useEffect(() => registerSave(workoutSet.id, save), [registerSave, save, workoutSet.id])
+  useEffect(() => {
+    if (readSetDraft(draftKey)) save().catch(() => undefined) // The row shows the error and keeps the draft.
+  }, [draftKey, save])
+
+  async function toggleComplete() {
+    if (togglePending.current) return
+    togglePending.current = true
+    const completion = !saved.current.is_completed
+    updateInput('is_completed', completion)
+    try {
+      await save({ is_completed: completion })
+    } catch {
+      // The row shows the error and retains its draft.
+    } finally {
+      togglePending.current = false
     }
+  }
+
+  function saveOnBlur() {
+    save().catch(() => undefined) // The row shows the validation or request error.
   }
 
   return (
-    <div className={`workout-set-row${workoutSet.is_completed ? ' completed' : ''}`}>
+    <div className={workoutSet.is_completed ? 'workout-set-row completed' : 'workout-set-row'}>
       <span className="set-number">{workoutSet.set_number}</span>
       <label>
         <span>{unit.toUpperCase()}</span>
-        <input type="number" min="0" step="0.25" inputMode="decimal" value={weight} onChange={(event) => setWeight(event.target.value)} onBlur={saveIfChanged} />
+        <input type="number" min="0" step="0.25" inputMode="decimal" value={inputs.weight} disabled={disabled} onChange={(event) => updateInput('weight', event.target.value)} onBlur={saveOnBlur} />
       </label>
       <label>
         <span>Reps</span>
-        <input type="number" min="0" inputMode="numeric" value={reps} onChange={(event) => setReps(event.target.value)} onBlur={saveIfChanged} />
+        <input type="number" min="0" inputMode="numeric" value={inputs.reps} disabled={disabled} onChange={(event) => updateInput('reps', event.target.value)} onBlur={saveOnBlur} />
       </label>
-      <button className={`set-complete-button${workoutSet.is_completed ? ' checked' : ''}`} type="button" onClick={() => save({ is_completed: !workoutSet.is_completed })}>
+      <button className={workoutSet.is_completed ? 'set-complete-button checked' : 'set-complete-button'} type="button" disabled={disabled} onClick={toggleComplete}>
         {workoutSet.is_completed ? <Check size={20} aria-label="Completed" /> : <Circle size={20} aria-label="Complete set" />}
       </button>
-      {workoutSet.is_extra && !workoutSet.is_completed && <button className="set-remove-button" type="button" aria-label={`Remove set ${workoutSet.set_number}`} onClick={() => onRequestRemove(workoutSet)}><Trash2 size={18} /></button>}
-      <small className={status === 'Save failed' ? 'save-error' : ''} aria-live="polite">{status}</small>
+      {workoutSet.is_extra && !workoutSet.is_completed && <button className="set-remove-button" type="button" disabled={disabled} aria-label={`Remove set ${workoutSet.set_number}`} onClick={() => onRequestRemove(workoutSet)}><Trash2 size={18} /></button>}
+      <small className={status && !['Saving...', 'Saved'].includes(status) ? 'save-error' : ''} aria-live="polite">{status}</small>
     </div>
   )
 }

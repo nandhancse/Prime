@@ -27,7 +27,7 @@ class PersonalRecord(models.Model):
     )
     exercise_name = models.CharField(max_length=140)
     record_type = models.CharField(max_length=32, choices=RecordType.choices)
-    record_value = models.DecimalField(max_digits=12, decimal_places=2)
+    record_value = models.DecimalField(max_digits=18, decimal_places=2)
     weight = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     repetitions = models.PositiveSmallIntegerField(default=0)
     workout_set = models.ForeignKey(

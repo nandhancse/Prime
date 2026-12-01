@@ -24,6 +24,11 @@ export function formatTime(value) {
   })
 }
 
+export function localDateValue(date = new Date()) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((number) => String(number).padStart(2, '0')).join('-')
+}
+
 const POUNDS_PER_KILOGRAM = 2.2046226218
 
 export function displayWeight(valueKg = 0, unit = 'kg') {

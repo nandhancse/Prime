@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
@@ -16,7 +17,6 @@ import RegisterPage from './pages/RegisterPage.jsx'
 import MorePage from './pages/MorePage.jsx'
 import OnboardingPage from './pages/OnboardingPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
-import ProgressPage from './pages/ProgressPage.jsx'
 import RecordsPage from './pages/RecordsPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import WorkoutHubPage from './pages/WorkoutHubPage.jsx'
@@ -24,6 +24,7 @@ import WorkoutDetailPage from './pages/WorkoutDetailPage.jsx'
 import WorkoutPage from './pages/WorkoutPage.jsx'
 import './App.css'
 
+const ProgressPage = lazy(() => import('./pages/ProgressPage.jsx'))
 
 function App() {
   return (
@@ -45,7 +46,7 @@ function App() {
           <Route path="/programs/:programId/edit" element={<ProgramBuilderPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/history/:sessionId" element={<WorkoutDetailPage />} />
-          <Route path="/progress" element={<ProgressPage />} />
+          <Route path="/progress" element={<Suspense fallback={<div className="route-loading" role="status">Loading progress...</div>}><ProgressPage /></Suspense>} />
           <Route path="/records" element={<RecordsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />

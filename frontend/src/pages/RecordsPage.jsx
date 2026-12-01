@@ -1,3 +1,4 @@
+import { getApiMessage } from '../api/errors.js'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getPersonalRecords } from '../api/records.js'
 import EmptyState from '../components/EmptyState.jsx'
@@ -11,7 +12,7 @@ import { formatDate, formatWeight } from '../utils/format.js'
 function recordValue(record, unit) {
   if (record.record_type === 'weight_reps') return `${record.repetitions} reps at ${formatWeight(record.weight, unit)}`
   if (record.record_type === 'heaviest_weight' || record.record_type === 'estimated_1rm') return formatWeight(record.record_value, unit)
-  return `${Number(record.record_value).toLocaleString()} ${unit}`
+  return formatWeight(record.record_value, unit)
 }
 
 function RecordsPage() {
@@ -22,17 +23,22 @@ function RecordsPage() {
   const [error, setError] = useState('')
 
   const load = useCallback(async () => {
-    setLoading(true)
     try {
       setRecords(await getPersonalRecords())
-    } catch {
-      setError('Records could not be loaded.')
+    } catch (error) {
+      setError(getApiMessage(error, 'Records could not be loaded.'))
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  function reload() {
+    setLoading(true)
+    setError('')
+    load()
+  }
 
   const grouped = useMemo(() => {
     const result = new Map()
@@ -47,9 +53,9 @@ function RecordsPage() {
     <main className="app-page narrow-page">
       <PageHeader title="Records" />
       <label className="standalone-search"><span>Search</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Exercise" /></label>
-      <ErrorMessage message={error} onRetry={load} />
-      {loading ? <LoadingSpinner label="Loading records..." /> : grouped.length === 0 ? (
-        <EmptyState title="No records yet." message="Finish a workout to set one." />
+      <ErrorMessage message={error} onRetry={reload} />
+      {loading ? <LoadingSpinner label="Loading records..." /> : error ? null : grouped.length === 0 ? (
+        <EmptyState title={search.trim() ? 'No records match your search.' : 'No records yet.'} message={search.trim() ? '' : 'Finish a weighted workout to set one.'} />
       ) : (
         <section className="record-list">
           {grouped.map(([exerciseName, items]) => (

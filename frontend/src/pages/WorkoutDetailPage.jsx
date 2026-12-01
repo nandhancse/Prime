@@ -1,13 +1,17 @@
+import { getApiMessage } from '../api/errors.js'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { getWorkout } from '../api/workouts.js'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import PageHeader from '../components/PageHeader.jsx'
-import { formatDate, formatDuration, formatVolume } from '../utils/format.js'
+import { useAuth } from '../context/useAuth.js'
+import { displayWeight, formatDate, formatDuration, formatVolume } from '../utils/format.js'
 
 
 function WorkoutDetailPage() {
+  const { user } = useAuth()
+  const unit = user.preferred_weight_unit || 'kg'
   const { sessionId } = useParams()
   const [workout, setWorkout] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -15,18 +19,22 @@ function WorkoutDetailPage() {
   const location = useLocation()
 
   const loadWorkout = useCallback(async () => {
-    setLoading(true)
-    setError('')
     try {
       setWorkout(await getWorkout(sessionId))
-    } catch {
-      setError('The completed workout could not be loaded.')
+    } catch (error) {
+      setError(getApiMessage(error, 'The completed workout could not be loaded.'))
     } finally {
       setLoading(false)
     }
   }, [sessionId])
 
   useEffect(() => { loadWorkout() }, [loadWorkout])
+
+  function reload() {
+    setLoading(true)
+    setError('')
+    loadWorkout()
+  }
 
   if (loading) return <main className="app-page"><LoadingSpinner label="Loading workout details..." /></main>
 
@@ -38,12 +46,12 @@ function WorkoutDetailPage() {
         actions={<Link className="button button-secondary" to="/history">Back to History</Link>}
       />
       {location.state?.message && <p className="status-banner success" role="status">{location.state.message}</p>}
-      <ErrorMessage message={error} onRetry={loadWorkout} />
+      <ErrorMessage message={error} onRetry={reload} />
 
       {workout && (
         <>
           <section className="workout-summary-grid compact-summary">
-            <div><span>Volume</span><strong>{formatVolume(workout.total_volume)}</strong></div>
+            <div><span>Volume</span><strong>{formatVolume(workout.total_volume, unit)}</strong></div>
             <div><span>Completed sets</span><strong>{workout.completed_sets_count}</strong></div>
           </section>
           {workout.notes && <section className="workout-notes"><span>Workout notes</span><p>{workout.notes}</p></section>}
@@ -51,7 +59,7 @@ function WorkoutDetailPage() {
             {workout.exercises.map((exercise) => (
               <section className="history-exercise-card" key={exercise.id}>
                 <div><h2>{exercise.exercise_name}</h2>{exercise.notes && <p>{exercise.notes}</p>}</div>
-                <div className="history-set-lines">{exercise.sets.map((workoutSet) => <span className={workoutSet.is_completed ? 'completed' : ''} key={workoutSet.id}>{workoutSet.is_completed ? `${Number(workoutSet.weight)} × ${workoutSet.reps}` : `Set ${workoutSet.set_number} incomplete`}</span>)}</div>
+                <div className="history-set-lines">{exercise.sets.map((workoutSet) => <span className={workoutSet.is_completed ? 'completed' : ''} key={workoutSet.id}>{workoutSet.is_completed ? `${displayWeight(workoutSet.weight, unit).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit} × ${workoutSet.reps}` : `Set ${workoutSet.set_number} incomplete`}</span>)}</div>
               </section>
             ))}
           </div>

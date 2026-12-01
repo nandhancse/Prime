@@ -9,9 +9,8 @@ function LandingPage() {
   const [backendStatus, setBackendStatus] = useState('checking')
 
   const checkBackend = useCallback(async (signal) => {
-    setBackendStatus('checking')
     try {
-      const response = await axios.get(`${API_BASE_URL}health/`, { signal })
+      const response = await axios.get(`${API_BASE_URL}health/`, { signal, timeout: 10000 })
       setBackendStatus(response.data.status === 'ok' ? 'connected' : 'unavailable')
     } catch (error) {
       if (error.code !== 'ERR_CANCELED') {

@@ -16,6 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
+from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 
 
@@ -49,6 +50,8 @@ ALLOWED_HOSTS = env_list(
 railway_private_domain = os.environ.get('RAILWAY_PRIVATE_DOMAIN', '').strip()
 if railway_private_domain:
     ALLOWED_HOSTS.append(railway_private_domain)
+if railway_private_domain or os.environ.get('RAILWAY_ENVIRONMENT_ID'):
+    ALLOWED_HOSTS.append('healthcheck.railway.app')
 
 
 # Application definition
@@ -75,6 +78,7 @@ MIDDLEWARE = [
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
+    'core.middleware.client_timezone',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -106,6 +110,8 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 database_url = os.environ.get('DATABASE_URL', '').strip()
+if not DEBUG and not database_url:
+    raise ImproperlyConfigured('DATABASE_URL is required when DEBUG=False.')
 if database_url:
     DATABASES = {
         'default': dj_database_url.parse(
@@ -191,6 +197,9 @@ CORS_ALLOWED_ORIGINS = env_list(
         'http://localhost:5174,http://127.0.0.1:5174'
     ) if DEBUG else '',
 )
+if 'https://localhost' not in CORS_ALLOWED_ORIGINS:
+    CORS_ALLOWED_ORIGINS.append('https://localhost')
+CORS_ALLOW_HEADERS = (*default_headers, 'x-prime-timezone')
 
 CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')
 

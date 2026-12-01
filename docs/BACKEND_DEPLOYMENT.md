@@ -1,34 +1,30 @@
 # Deploy the PRime backend to Railway
 
-The repository is ready for a Railway Django service, but it is not currently
-linked or deployed. These steps create billable resources only when you choose
-to do so in Railway.
+The PRime project uses a Django service named `backend` and a separate
+PostgreSQL service. Keep the Django service root set to `/backend` and
+its `DATABASE_URL` pointed at the existing PostgreSQL service.
 
-## 1. Create the services
-
-1. Push this repository to GitHub.
-2. In Railway, create a project from that repository.
-3. Set the Django service **Root Directory** to `/backend`.
-4. Add a PostgreSQL service to the same Railway project.
-5. Reference PostgreSQL's `DATABASE_URL` from the Django service.
-
-## 2. Configure build and start commands
-
-Use these service commands:
+## Service commands
 
 ```text
-Build:      python manage.py collectstatic --noinput
-Pre-deploy: python manage.py migrate --noinput
-Start:      gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+Build       python manage.py collectstatic --noinput
+Pre-deploy  python manage.py migrate --noinput
+Start       gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+Health      /api/health/
 ```
 
-Railpack installs `backend/requirements.txt` before the build command. The
-checked-in `backend/Procfile` also records the production start command.
+Railpack installs dependencies from `backend/requirements.txt`. Apply
+migrations before switching traffic to the deployment. The exercise data
+migration creates the starter muscle groups, equipment, and exercise library
+on a fresh database. In an existing database it fills missing entries and
+keeps existing IDs, custom exercises, and system exercise metadata. The
+`seed_exercises` command is also safe to rerun as a repair step.
+[Railway pre-deploy commands](https://docs.railway.com/deployments/pre-deploy-command)
 
-## 3. Add environment variables
+## Environment
 
 ```dotenv
-SECRET_KEY=<long-random-value>
+SECRET_KEY=<existing-production-secret>
 DEBUG=False
 ALLOWED_HOSTS=<your-service>.up.railway.app
 DATABASE_URL=${{Postgres.DATABASE_URL}}
@@ -38,42 +34,26 @@ GOOGLE_WEB_CLIENT_ID=<web-client-id>.apps.googleusercontent.com
 GOOGLE_ANDROID_CLIENT_ID=<android-client-id>.apps.googleusercontent.com
 ```
 
-`https://localhost` is Capacitor's Android application origin; it is not the
-backend API URL. Omit the Google IDs until Google login is configured. Generate
-a Django secret locally, for example:
+Use only deployed web origins in the production allowlist.
+`https://localhost` is the Capacitor Android origin and is included by
+Django. CORS allows the `X-Prime-Timezone` header for local calendar dates.
+Django accepts Railway's public HTTPS forwarding header and issues secure
+session and CSRF cookies in production. Railway deployments allow
+`healthcheck.railway.app` plus the service's private hostname.
+[Railway healthchecks](https://docs.railway.com/deployments/healthchecks)
 
-```powershell
-python -c "from secrets import token_urlsafe; print(token_urlsafe(50))"
-```
+Set `SECRET_KEY` and database credentials through Railway variables. Keep
+the existing `SECRET_KEY` for a normal deployment so active PRime sessions
+remain valid.
 
-Never commit the generated value or the Railway database URL.
+## Verify after deployment
 
-## 4. Deploy and initialize data
+Check that `https://<your-service>.up.railway.app/api/health/` returns HTTP
+200 and JSON containing `"status":"ok"`. Run an authenticated exercise
+library request to verify routing, authentication, and seeded database
+access. Verify the Android origin with an OPTIONS request and confirm that
+an unrelated origin receives no CORS allow-origin header.
 
-Deploy the Django service and confirm the migration step succeeds. Open a
-Railway service shell once and seed the system exercise library:
-
-```text
-python manage.py seed_exercises
-```
-
-The seed command is safe to run again when the library changes.
-
-## 5. Verify the deployment
-
-Generate a Railway HTTPS domain, then visit:
-
-```text
-https://<your-service>.up.railway.app/api/health/
-```
-
-Expected JSON:
-
-```json
-{"status":"ok","message":"PRime backend is running"}
-```
-
-Copy that HTTPS domain into the Android build as
-`VITE_API_BASE_URL=https://<your-service>.up.railway.app/api/`. Rebuild and run
-`npx cap sync android`; changing an environment variable alone does not update
-an existing APK.
+Set the APK's `VITE_API_BASE_URL` to the verified HTTPS API URL with the
+`/api/` suffix, then build and sync Capacitor. The API URL and Google web
+client ID are compiled into the APK.

@@ -1,9 +1,10 @@
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { getApiErrors } from '../api/errors.js'
 import { updateProfile } from '../api/profile.js'
 import { useAuth } from '../context/useAuth.js'
+import { splitOptions } from '../utils/profile.js'
 
 
 const steps = [
@@ -11,15 +12,6 @@ const steps = [
   { label: 'Goal', title: 'What are you training for?', description: 'Pick the goal that matters most right now. You can change it later.' },
   { label: 'Training', title: 'How do you train now?', description: 'Tell PRime your current split and how often you normally train.' },
   { label: 'Review', title: 'You’re ready', description: 'Check the essentials once. Nothing here is permanent.' },
-]
-
-const splitOptions = [
-  ['none', 'No current split', 'I want to build one in PRime'],
-  ['push_pull_legs', 'Push / Pull / Legs', 'Push, pull and leg-focused sessions'],
-  ['upper_lower', 'Upper / Lower', 'Alternating upper and lower body days'],
-  ['full_body', 'Full Body', 'Whole-body sessions'],
-  ['bro_split', 'Body-part split', 'Chest, back, arms, shoulders, legs, etc.'],
-  ['custom', 'Custom', 'I use another structure'],
 ]
 
 const goalOptions = [
@@ -34,6 +26,7 @@ function OnboardingPage() {
   const navigate = useNavigate()
   const [step, setStep] = useState(1)
   const [saving, setSaving] = useState(false)
+  const pending = useRef(false)
   const [errors, setErrors] = useState({})
   const [form, setForm] = useState({
     display_name: user?.display_name || '',
@@ -51,6 +44,19 @@ function OnboardingPage() {
     () => splitOptions.find(([value]) => value === form.current_training_split),
     [form.current_training_split],
   )
+
+  useEffect(() => {
+    if (step === 1) return undefined
+    function onNativeBack(event) {
+      event.preventDefault()
+      if (saving) return
+      setErrors({})
+      setStep((current) => Math.max(1, current - 1))
+      window.scrollTo({ top: 0 })
+    }
+    window.addEventListener('prime:native-back', onNativeBack)
+    return () => window.removeEventListener('prime:native-back', onNativeBack)
+  }, [saving, step])
 
   if (user?.onboarding_completed) return <Navigate to="/dashboard" replace />
 
@@ -70,7 +76,9 @@ function OnboardingPage() {
     if (step === 1) {
       if (!form.display_name.trim()) next.display_name = 'Enter the name you want PRime to use.'
       if (!form.height_cm) next.height_cm = 'Enter your height.'
+      else if (Number(form.height_cm) < 80 || Number(form.height_cm) > 250) next.height_cm = 'Enter a height between 80 and 250 cm.'
       if (!form.current_weight_kg) next.current_weight_kg = 'Enter your current weight.'
+      else if (Number(form.current_weight_kg) < 20 || Number(form.current_weight_kg) > 500) next.current_weight_kg = 'Enter a weight between 20 and 500 kg.'
     }
     if (step === 3 && form.current_training_split === 'custom' && !form.custom_training_split.trim()) {
       next.custom_training_split = 'Tell us what your current split is called.'
@@ -92,7 +100,8 @@ function OnboardingPage() {
   }
 
   async function finish() {
-    if (!validateCurrentStep()) return
+    if (pending.current || !validateCurrentStep()) return
+    pending.current = true
     setSaving(true)
     setErrors({})
     try {
@@ -111,8 +120,9 @@ function OnboardingPage() {
       const parsed = getApiErrors(error, 'Setup could not be saved. Please try again.')
       setErrors(parsed)
       if (parsed.display_name || parsed.height_cm || parsed.current_weight_kg) setStep(1)
-      else if (parsed.custom_training_split) setStep(3)
+      else if (parsed.custom_training_split || parsed.weekly_workout_target) setStep(3)
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
@@ -147,7 +157,7 @@ function OnboardingPage() {
             <div className="onboarding-form">
               <label>
                 <span>Name</span>
-                <input name="display_name" value={form.display_name} onChange={change} placeholder="What should we call you?" autoFocus />
+                <input name="display_name" maxLength={120} value={form.display_name} onChange={change} placeholder="What should we call you?" autoFocus />
                 {errors.display_name && <small className="field-error">{errors.display_name}</small>}
               </label>
               <div className="onboarding-two-column">
@@ -199,15 +209,16 @@ function OnboardingPage() {
               {form.current_training_split === 'custom' && (
                 <label>
                   <span>Your split</span>
-                  <input name="custom_training_split" value={form.custom_training_split} onChange={change} placeholder="e.g. Arnold split" autoFocus />
+                  <input name="custom_training_split" maxLength={120} value={form.custom_training_split} onChange={change} placeholder="e.g. Arnold split" autoFocus />
                   {errors.custom_training_split && <small className="field-error">{errors.custom_training_split}</small>}
                 </label>
               )}
               <label className="onboarding-select">
                 <span>Workouts per week</span>
                 <select name="weekly_workout_target" value={form.weekly_workout_target} onChange={change}>
-                  {[2,3,4,5,6,7].map((value) => <option key={value} value={value}>{value} workouts</option>)}
+                  {Array.from({ length: 14 }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
+                {errors.weekly_workout_target && <small className="field-error">{errors.weekly_workout_target}</small>}
               </label>
             </div>
           )}
@@ -219,13 +230,20 @@ function OnboardingPage() {
               <div><span>Experience</span><strong>{form.training_experience[0].toUpperCase() + form.training_experience.slice(1)}</strong></div>
               <div><span>Current split</span><strong>{form.current_training_split === 'custom' ? form.custom_training_split : selectedSplit?.[1]}</strong></div>
               <div><span>Weekly target</span><strong>{form.weekly_workout_target} workouts</strong></div>
+              <label className="onboarding-select">
+                <span>Preferred weight unit</span>
+                <select name="preferred_weight_unit" value={form.preferred_weight_unit} onChange={change}>
+                  <option value="kg">Kilograms (kg)</option>
+                  <option value="lb">Pounds (lb)</option>
+                </select>
+              </label>
               <p>PRime will use this as your starting profile. Your program itself stays fully under your control.</p>
             </div>
           )}
         </section>
 
         <footer className="onboarding-actions">
-          {step > 1 ? <button className="button button-secondary" type="button" onClick={back}><ChevronLeft size={18} /> Back</button> : <span />}
+          {step > 1 ? <button className="button button-secondary" type="button" onClick={back} disabled={saving}><ChevronLeft size={18} /> Back</button> : <span />}
           {step < 4
             ? <button className="button button-primary" type="button" onClick={next}>Continue <ChevronRight size={18} /></button>
             : <button className="button button-primary" type="button" onClick={finish} disabled={saving}>{saving ? 'Saving...' : 'Finish setup'}</button>}

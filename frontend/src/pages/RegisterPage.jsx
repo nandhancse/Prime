@@ -131,7 +131,7 @@ function RegisterPage() {
               required
             />
 
-            <button className="button button-primary form-submit" type="submit" disabled={submitting}>
+            <button className="button button-primary form-submit" type="submit" disabled={submitting || loading}>
               {submitting ? 'Creating account...' : errors.retry ? 'Retry' : 'Create account'}
             </button>
           </form>
@@ -139,7 +139,7 @@ function RegisterPage() {
           {googleEnabled && (
             <div className="auth-social">
               <div className="auth-divider"><span>or</span></div>
-              <GoogleLoginButton onError={(message) => setErrors((current) => ({ ...current, form: message }))} />
+              <GoogleLoginButton disabled={submitting || loading} onError={(message) => setErrors((current) => ({ ...current, form: message }))} />
             </div>
           )}
 

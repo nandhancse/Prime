@@ -16,8 +16,8 @@ export async function loginWithGoogleAccount(credential) {
   return response.data
 }
 
-export async function getProfile() {
-  const response = await api.get('auth/profile/')
+export async function getProfile(signal) {
+  const response = await api.get('auth/profile/', { signal })
   return response.data
 }
 

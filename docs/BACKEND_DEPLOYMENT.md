@@ -38,7 +38,9 @@ Use only deployed web origins in the production allowlist.
 `https://localhost` is the Capacitor Android origin and is included by
 Django. CORS allows the `X-Prime-Timezone` header for local calendar dates.
 Django accepts Railway's public HTTPS forwarding header and issues secure
-session and CSRF cookies in production. Railway deployments allow
+session and CSRF cookies in production. Django redirects HTTP requests to
+HTTPS and sends a seven-day HSTS policy on HTTPS responses. The public
+`/api/health/` route accepts Railway's HTTP probe. Railway deployments allow
 `healthcheck.railway.app` plus the service's private hostname.
 [Railway healthchecks](https://docs.railway.com/deployments/healthchecks)
 

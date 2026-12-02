@@ -51,6 +51,11 @@ class BodyMeasurementSerializer(serializers.ModelSerializer):
     def validate_date(self, value):
         if value > timezone.localdate():
             raise serializers.ValidationError('Measurement date cannot be in the future.')
+        measurements = BodyMeasurement.objects.filter(user=self.context['request'].user, date=value)
+        if self.instance:
+            measurements = measurements.exclude(pk=self.instance.pk)
+        if measurements.exists():
+            raise serializers.ValidationError('You already have a measurement for this date.')
         return value
 
 

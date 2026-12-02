@@ -1,11 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import ExerciseSelector from './ExerciseSelector.jsx'
+import { changeOrderedItems } from '../utils/programBuilder.js'
 
 
-function ProgramDayCard({ day, index, totalDays, exerciseLibrary, onChange, onMove, onRemove }) {
+function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSeconds, onRetryLibrary, onChange, onMove, onRemove }) {
   const [selectorOpen, setSelectorOpen] = useState(false)
 
+  useEffect(() => {
+    if (!selectorOpen) return undefined
+    function closeOnBack(event) {
+      event.preventDefault()
+      setSelectorOpen(false)
+    }
+    window.addEventListener('prime:native-back', closeOnBack)
+    return () => window.removeEventListener('prime:native-back', closeOnBack)
+  }, [selectorOpen])
+
   function addExercise(exercise) {
+    if (day.exercises.some((item) => item.exercise_id === exercise.id)) return
     onChange({
       ...day,
       exercises: [
@@ -19,7 +31,7 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, onChange, onMo
           target_reps_min: 8,
           target_reps_max: 12,
           target_weight: '0',
-          rest_seconds: 90,
+          rest_seconds: defaultRestSeconds,
           notes: '',
         },
       ],
@@ -36,20 +48,13 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, onChange, onMo
   }
 
   function moveExercise(exerciseIndex, direction) {
-    const target = exerciseIndex + direction
-    if (target < 0 || target >= day.exercises.length) return
-    const items = [...day.exercises]
-    const [moved] = items.splice(exerciseIndex, 1)
-    items.splice(target, 0, moved)
-    onChange({ ...day, exercises: items.map((item, order) => ({ ...item, order })) })
+    onChange({ ...day, exercises: changeOrderedItems(day.exercises, day.exercises[exerciseIndex].localId, direction) })
   }
 
   function removeExercise(exerciseIndex) {
     onChange({
       ...day,
-      exercises: day.exercises
-        .filter((_, currentIndex) => currentIndex !== exerciseIndex)
-        .map((item, order) => ({ ...item, order })),
+      exercises: changeOrderedItems(day.exercises, day.exercises[exerciseIndex].localId, 0),
     })
   }
 
@@ -61,11 +66,13 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, onChange, onMo
           <strong>{day.name || 'Untitled workout day'}</strong>
         </div>
         <div className="reorder-actions">
-          <button type="button" onClick={() => onMove(index, -1)} disabled={index === 0} aria-label="Move day up">↑</button>
-          <button type="button" onClick={() => onMove(index, 1)} disabled={index === totalDays - 1} aria-label="Move day down">↓</button>
-          <button className="danger" type="button" onClick={() => onRemove(index)}>Remove</button>
+          <button type="button" onClick={() => onMove(day.localId, -1)} disabled={index === 0} aria-label="Move day up">↑</button>
+          <button type="button" onClick={() => onMove(day.localId, 1)} disabled={index === totalDays - 1} aria-label="Move day down">↓</button>
+          <button className="danger" type="button" onClick={() => onRemove(day.localId)}>Remove</button>
         </div>
       </div>
+
+      {day.is_rest_day && <p className="inline-empty">Rest day. You can change this in Schedule.</p>}
 
       {!day.is_rest_day && (
         <div className="day-exercise-builder">
@@ -108,8 +115,9 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, onChange, onMo
                 <button className="text-button" type="button" onClick={() => setSelectorOpen(false)}>Done</button>
               </div>
               <ExerciseSelector
-                exercises={exerciseLibrary}
+                library={exerciseLibrary}
                 excludedIds={day.exercises.map((item) => item.exercise_id)}
+                onRetry={onRetryLibrary}
                 onSelect={addExercise}
               />
             </div>

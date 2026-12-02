@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getApiErrors } from '../api/errors.js'
+import { getApiMessage } from '../api/errors.js'
 import { useAuth } from '../context/useAuth.js'
 
 
@@ -20,20 +20,31 @@ function loadGoogleIdentityServices() {
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
     script.onload = resolve
-    script.onerror = () => reject(new Error('Google login could not be loaded.'))
+    script.onerror = () => {
+      script.remove()
+      scriptPromise = undefined
+      reject(new Error('Google sign-in could not be loaded.'))
+    }
     document.head.appendChild(script)
   })
   return scriptPromise
 }
 
-function GoogleLoginButton({ onError }) {
+function GoogleLoginButton({ onError, disabled }) {
   const containerRef = useRef(null)
   const onErrorRef = useRef(onError)
   const [busy, setBusy] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const pending = useRef(false)
+  const disabledRef = useRef(disabled)
   const { loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const native = Capacitor.isNativePlatform()
-  onErrorRef.current = onError
+  useEffect(() => {
+    onErrorRef.current = onError
+    disabledRef.current = disabled
+  }, [onError, disabled])
 
   const finishLogin = useCallback(async (credential) => {
     setBusy(true)
@@ -42,7 +53,7 @@ function GoogleLoginButton({ onError }) {
       const profile = await loginWithGoogle(credential)
       navigate(profile.onboarding_completed ? '/dashboard' : '/onboarding', { replace: true })
     } catch (error) {
-      onErrorRef.current(getApiErrors(error, 'Google login failed. Please try again.').form)
+      onErrorRef.current(getApiMessage(error, 'Google sign-in failed. Try again.'))
     } finally {
       setBusy(false)
     }
@@ -52,7 +63,9 @@ function GoogleLoginButton({ onError }) {
     if (native || !clientId || !containerRef.current) return undefined
     let active = true
     const handler = (response) => {
-      if (active && response.credential) finishLogin(response.credential)
+      if (!active || !response.credential || pending.current || disabledRef.current) return
+      pending.current = true
+      finishLogin(response.credential).finally(() => { pending.current = false })
     }
     activeCredentialHandler = handler
 
@@ -75,23 +88,30 @@ function GoogleLoginButton({ onError }) {
           width: Math.min(containerRef.current.clientWidth, 360),
         })
       })
-      .catch((error) => active && onErrorRef.current(error.message))
+      .catch((error) => {
+        if (!active) return
+        setLoadFailed(true)
+        onErrorRef.current(error.message)
+      })
 
     return () => {
       active = false
       if (activeCredentialHandler === handler) activeCredentialHandler = undefined
     }
-  }, [finishLogin, native])
+  }, [finishLogin, native, loadAttempt])
 
   async function startNativeLogin() {
-    if (!clientId) return
+    if (!clientId || pending.current || disabled) return
+    pending.current = true
     setBusy(true)
     onErrorRef.current('')
     try {
       const result = await GoogleAuth.signIn({ serverClientId: clientId })
       await finishLogin(result.credential)
     } catch (error) {
-      onErrorRef.current(error?.message || 'Google login was cancelled or unavailable.')
+      if (error?.code !== 'CANCELLED') onErrorRef.current(error?.message || 'Google sign-in is unavailable.')
+    } finally {
+      pending.current = false
       setBusy(false)
     }
   }
@@ -101,10 +121,17 @@ function GoogleLoginButton({ onError }) {
   }
 
   if (native) {
-    return <button className="google-native-button" type="button" onClick={startNativeLogin} disabled={busy}>{busy ? 'Connecting...' : 'Continue with Google'}</button>
+    return <button className="google-native-button" type="button" onClick={startNativeLogin} disabled={busy || disabled}>{busy ? 'Connecting...' : 'Continue with Google'}</button>
   }
 
-  return <div className="google-button-container" ref={containerRef} aria-label="Continue with Google" />
+  return <>
+    <div className="google-button-container" ref={containerRef} inert={busy || disabled} aria-label="Continue with Google" />
+    {loadFailed && <button className="google-native-button" type="button" disabled={disabled} onClick={() => {
+      onErrorRef.current('')
+      setLoadFailed(false)
+      setLoadAttempt((attempt) => attempt + 1)
+    }}>Retry Google sign-in</button>}
+  </>
 }
 
 export default GoogleLoginButton

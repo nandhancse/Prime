@@ -1,3 +1,4 @@
+import { getApiMessage } from '../api/errors.js'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { activateProgram, getPrograms } from '../api/programs.js'
@@ -15,12 +16,10 @@ function ProgramsPage() {
   const [message, setMessage] = useState('')
 
   const loadPrograms = useCallback(async () => {
-    setLoading(true)
-    setError('')
     try {
       setPrograms(await getPrograms())
-    } catch {
-      setError('Your workout programs could not be loaded.')
+    } catch (error) {
+      setError(getApiMessage(error, 'Your workout programs could not be loaded.'))
     } finally {
       setLoading(false)
     }
@@ -30,6 +29,12 @@ function ProgramsPage() {
     loadPrograms()
   }, [loadPrograms])
 
+  function reload() {
+    setLoading(true)
+    setError('')
+    loadPrograms()
+  }
+
   async function handleActivate(id) {
     setBusyId(id)
     setMessage('')
@@ -37,8 +42,8 @@ function ProgramsPage() {
       await activateProgram(id)
       setMessage('Active program updated.')
       await loadPrograms()
-    } catch {
-      setError('The program could not be activated.')
+    } catch (error) {
+      setError(getApiMessage(error, 'The program could not be activated.'))
     } finally {
       setBusyId(null)
     }
@@ -52,11 +57,11 @@ function ProgramsPage() {
       />
 
       {message && <p className="status-banner success" role="status">{message}</p>}
-      <ErrorMessage message={error} onRetry={loadPrograms} />
+      <ErrorMessage message={error} onRetry={reload} />
 
       {loading ? (
         <LoadingSpinner label="Loading workout programs..." />
-      ) : programs.length === 0 ? (
+      ) : error && programs.length === 0 ? null : programs.length === 0 ? (
         <EmptyState
           title="No program yet."
           message="Create your first one."

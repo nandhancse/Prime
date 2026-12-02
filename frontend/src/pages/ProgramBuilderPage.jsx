@@ -1,13 +1,15 @@
 import { ArrowLeft, ArrowRight, Check, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getExercises } from '../api/exercises.js'
-import { getApiErrors } from '../api/errors.js'
+import { getApiMessage } from '../api/errors.js'
 import { createProgram, getProgram, updateProgram } from '../api/programs.js'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import PageHeader from '../components/PageHeader.jsx'
 import ProgramDayCard from '../components/ProgramDayCard.jsx'
+import { useAuth } from '../context/useAuth.js'
+import { changeOrderedItems, selectedDay } from '../utils/programBuilder.js'
 
 
 const initialProgram = {
@@ -57,41 +59,56 @@ function normalizeProgram(program) {
 
 function ProgramBuilderPage() {
   const { programId } = useParams()
+  return <ProgramBuilder key={programId || 'new'} programId={programId} />
+}
+
+function ProgramBuilder({ programId }) {
+  const { user } = useAuth()
   const editing = Boolean(programId)
   const [program, setProgram] = useState(initialProgram)
-  const [exerciseLibrary, setExerciseLibrary] = useState([])
+  const [exerciseLibrary, setExerciseLibrary] = useState({ exercises: [], loading: true, error: '' })
+  const [libraryAttempt, setLibraryAttempt] = useState(0)
+  const [programAttempt, setProgramAttempt] = useState(0)
+  const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(editing)
   const [saving, setSaving] = useState(false)
+  const savePending = useRef(false)
   const [error, setError] = useState('')
   const [step, setStep] = useState(1)
-  const [activeDayIndex, setActiveDayIndex] = useState(0)
+  const [activeDayId, setActiveDayId] = useState(null)
+  const activeDay = selectedDay(program.days, activeDayId)
+  const activeDayIndex = program.days.indexOf(activeDay)
   const navigate = useNavigate()
   const currentStep = steps[step - 1]
 
   useEffect(() => {
-    let active = true
+    const request = new AbortController()
+    getExercises({}, request.signal).then((exercises) => {
+      if (!request.signal.aborted) setExerciseLibrary({ exercises, loading: false, error: '' })
+    }).catch((requestError) => {
+      const error = getApiMessage(requestError, 'The exercise library could not be loaded.')
+      if (!request.signal.aborted) setExerciseLibrary({ exercises: [], loading: false, error })
+    })
+    return () => request.abort()
+  }, [libraryAttempt])
 
-    async function loadBuilder() {
-      setLoading(true)
-      try {
-        const [exercises, existingProgram] = await Promise.all([
-          getExercises(),
-          editing ? getProgram(programId) : Promise.resolve(null),
-        ])
-        if (active) {
-          setExerciseLibrary(exercises)
-          if (existingProgram) setProgram(normalizeProgram(existingProgram))
-        }
-      } catch {
-        if (active) setError('The program builder could not be loaded.')
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
+  useEffect(() => {
+    if (!editing) return undefined
+    const request = new AbortController()
+    getProgram(programId, request.signal).then((existingProgram) => {
+      if (!request.signal.aborted) setProgram(normalizeProgram(existingProgram))
+    }).catch((requestError) => {
+      if (!request.signal.aborted) setLoadError(getApiMessage(requestError, 'The program could not be loaded.'))
+    }).finally(() => {
+      if (!request.signal.aborted) setLoading(false)
+    })
+    return () => request.abort()
+  }, [editing, programId, programAttempt])
 
-    loadBuilder()
-    return () => { active = false }
-  }, [editing, programId])
+  function retryLibrary() {
+    setExerciseLibrary({ exercises: [], loading: true, error: '' })
+    setLibraryAttempt((attempt) => attempt + 1)
+  }
 
   function addDay() {
     setProgram((current) => ({
@@ -110,31 +127,22 @@ function ProgramBuilderPage() {
     }))
   }
 
-  function updateDay(index, nextDay) {
+  function updateDay(id, nextDay) {
     setProgram((current) => ({
       ...current,
-      days: current.days.map((day, currentIndex) => currentIndex === index ? nextDay : day),
+      days: current.days.map((day) => day.localId === id ? { ...nextDay, order: day.order } : day),
     }))
   }
 
-  function removeDay(index) {
+  function removeDay(id) {
     setProgram((current) => ({
       ...current,
-      days: current.days
-        .filter((_, currentIndex) => currentIndex !== index)
-        .map((day, order) => ({ ...day, order })),
+      days: changeOrderedItems(current.days, id, 0),
     }))
   }
 
-  function moveDay(index, direction) {
-    const target = index + direction
-    if (target < 0 || target >= program.days.length) return
-    setProgram((current) => {
-      const days = [...current.days]
-      const [moved] = days.splice(index, 1)
-      days.splice(target, 0, moved)
-      return { ...current, days: days.map((day, order) => ({ ...day, order })) }
-    })
+  function moveDay(id, direction) {
+    setProgram((current) => ({ ...current, days: changeOrderedItems(current.days, id, direction) }))
   }
 
   function validateProgram() {
@@ -148,7 +156,8 @@ function ProgramBuilderPage() {
       for (const item of day.exercises) {
         const minimum = Number(item.target_reps_min)
         const maximum = Number(item.target_reps_max)
-        if (Number(item.target_sets) < 1 || minimum < 1 || maximum < minimum) {
+        const sets = Number(item.target_sets)
+        if (![sets, minimum, maximum].every(Number.isInteger) || sets < 1 || minimum < 1 || maximum < minimum) {
           return `Check the sets and rep range for ${item.exercise.name}.`
         }
         if (Number(item.target_weight) < 0 || Number(item.rest_seconds) < 0) {
@@ -165,11 +174,13 @@ function ProgramBuilderPage() {
       description: program.description.trim(),
       is_active: program.is_active,
       days: program.days.map((day, dayIndex) => ({
+        id: day.id ?? null,
         name: day.name.trim(),
         day_of_week: day.day_of_week,
         order: dayIndex,
         is_rest_day: day.is_rest_day,
         exercises: day.is_rest_day ? [] : day.exercises.map((item, exerciseIndex) => ({
+          id: item.id ?? null,
           exercise_id: item.exercise_id,
           order: exerciseIndex,
           target_sets: Number(item.target_sets),
@@ -184,12 +195,14 @@ function ProgramBuilderPage() {
   }
 
   async function saveProgram() {
+    if (savePending.current) return
     const validationError = validateProgram()
     if (validationError) {
       setError(validationError)
       return
     }
 
+    savePending.current = true
     setSaving(true)
     setError('')
     try {
@@ -201,9 +214,9 @@ function ProgramBuilderPage() {
         state: { message: editing ? 'Program updated.' : 'Program created.' },
       })
     } catch (requestError) {
-      const errors = getApiErrors(requestError, 'The program could not be saved.')
-      setError(errors.form || Object.values(errors).join(' '))
+      setError(getApiMessage(requestError, 'The program could not be saved.'))
     } finally {
+      savePending.current = false
       setSaving(false)
     }
   }
@@ -243,6 +256,16 @@ function ProgramBuilderPage() {
   }
 
   if (loading) return <main className="app-page"><LoadingSpinner label="Loading program builder..." /></main>
+  if (loadError) return (
+    <main className="app-page">
+      <ErrorMessage message={loadError} />
+      <button className="button button-secondary" type="button" onClick={() => {
+        setLoadError('')
+        setLoading(true)
+        setProgramAttempt((attempt) => attempt + 1)
+      }}>Retry loading program</button>
+    </main>
+  )
 
   return (
     <main className="app-page builder-page">
@@ -350,7 +373,7 @@ function ProgramBuilderPage() {
                       <span>Day name</span>
                       <input
                         value={day.name}
-                        onChange={(event) => updateDay(index, { ...day, name: event.target.value })}
+                        onChange={(event) => updateDay(day.localId, { ...day, name: event.target.value })}
                         placeholder="Push"
                       />
                     </label>
@@ -358,7 +381,7 @@ function ProgramBuilderPage() {
                       <span>Schedule</span>
                       <select
                         value={day.day_of_week}
-                        onChange={(event) => updateDay(index, { ...day, day_of_week: event.target.value })}
+                        onChange={(event) => updateDay(day.localId, { ...day, day_of_week: event.target.value })}
                       >
                         {['flexible', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map((value) => (
                           <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>
@@ -368,19 +391,19 @@ function ProgramBuilderPage() {
                     <label className="switch-row compact-switch">
                       <span>
                         <strong>Rest day</strong>
-                        <small>No exercises will be added to this day.</small>
+                        <small>{day.exercises.length ? 'Remove this day’s exercises before marking it as rest.' : 'No exercises will be added to this day.'}</small>
                       </span>
                       <input
                         type="checkbox"
                         checked={day.is_rest_day}
                         disabled={day.exercises.length > 0}
-                        onChange={(event) => updateDay(index, { ...day, is_rest_day: event.target.checked })}
+                        onChange={(event) => updateDay(day.localId, { ...day, is_rest_day: event.target.checked })}
                       />
                     </label>
                     <div className="reorder-actions">
-                      <button type="button" disabled={index === 0} onClick={() => moveDay(index, -1)}>Move up</button>
-                      <button type="button" disabled={index === program.days.length - 1} onClick={() => moveDay(index, 1)}>Move down</button>
-                      <button className="danger" type="button" onClick={() => removeDay(index)}>Remove</button>
+                      <button type="button" disabled={index === 0} onClick={() => moveDay(day.localId, -1)}>Move up</button>
+                      <button type="button" disabled={index === program.days.length - 1} onClick={() => moveDay(day.localId, 1)}>Move down</button>
+                      <button className="danger" type="button" onClick={() => removeDay(day.localId)}>Remove</button>
                     </div>
                   </article>
                 ))}
@@ -393,12 +416,12 @@ function ProgramBuilderPage() {
               <div className="workout-day-tabs" role="tablist" aria-label="Workout days">
                 {program.days.map((day, index) => (
                   <button
-                    className={activeDayIndex === index ? 'active' : ''}
+                    className={activeDay?.localId === day.localId ? 'active' : ''}
                     type="button"
                     role="tab"
-                    aria-selected={activeDayIndex === index}
+                    aria-selected={activeDay?.localId === day.localId}
                     key={day.localId || day.id}
-                    onClick={() => setActiveDayIndex(index)}
+                    onClick={() => setActiveDayId(day.localId)}
                   >
                     <span>{day.name || `Day ${index + 1}`}</span>
                     <small>{day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small>
@@ -406,25 +429,27 @@ function ProgramBuilderPage() {
                 ))}
               </div>
 
-              {program.days[activeDayIndex] && (
+              {activeDay && (
                 <ProgramDayCard
-                  key={program.days[activeDayIndex].localId || program.days[activeDayIndex].id}
-                  day={program.days[activeDayIndex]}
+                  key={activeDay.localId || activeDay.id}
+                  day={activeDay}
                   index={activeDayIndex}
                   totalDays={program.days.length}
                   exerciseLibrary={exerciseLibrary}
-                  onChange={(nextDay) => updateDay(activeDayIndex, nextDay)}
+                  defaultRestSeconds={user.default_rest_seconds ?? 90}
+                  onRetryLibrary={retryLibrary}
+                  onChange={(nextDay) => updateDay(activeDay.localId, nextDay)}
                   onMove={moveDay}
                   onRemove={removeDay}
                 />
               )}
 
-              <div className="day-step-navigation">
+              {activeDay && <div className="day-step-navigation">
                 <button
                   className="button button-secondary"
                   type="button"
-                  disabled={activeDayIndex === 0}
-                  onClick={() => setActiveDayIndex((current) => current - 1)}
+                  disabled={activeDayIndex <= 0}
+                  onClick={() => setActiveDayId(program.days[activeDayIndex - 1]?.localId)}
                 >
                   Previous day
                 </button>
@@ -433,11 +458,12 @@ function ProgramBuilderPage() {
                   className="button button-secondary"
                   type="button"
                   disabled={activeDayIndex === program.days.length - 1}
-                  onClick={() => setActiveDayIndex((current) => current + 1)}
+                  onClick={() => setActiveDayId(program.days[activeDayIndex + 1]?.localId)}
                 >
                   Next day
                 </button>
-              </div>
+              </div>}
+              {!activeDay && <p className="inline-empty">Add a workout day in Schedule.</p>}
             </div>
           )}
 

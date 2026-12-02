@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getApiErrors } from '../api/errors.js'
+import { getApiMessage } from '../api/errors.js'
 import { updateProfile } from '../api/profile.js'
 import PageHeader from '../components/PageHeader.jsx'
 import { useAuth } from '../context/useAuth.js'
@@ -31,7 +31,7 @@ function SettingsPage() {
       updateUser(profile)
       setMessage('Settings saved.')
     } catch (error) {
-      setMessage(getApiErrors(error, 'Settings could not be saved.').form)
+      setMessage(getApiMessage(error, 'Settings could not be saved.'))
     } finally {
       setSaving(false)
     }

@@ -212,10 +212,41 @@ class AuthenticationTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(set(response.data), {'height_cm', 'current_weight_kg', 'weekly_workout_target'})
 
+    def test_historical_profile_can_edit_settings_without_onboarding_fields(self):
+        user = self.create_user()
+        UserProfile.objects.filter(user=user).update(onboarding_completed=True)
+        self.client.force_authenticate(user)
+        response = self.client.patch(self.profile_url, {'preferred_weight_unit': 'lb'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['onboarding_completed'])
+        self.assertEqual(response.data['preferred_weight_unit'], 'lb')
+
+    def test_public_login_accepts_valid_credentials_with_an_expired_bearer_header(self):
+        self.create_user()
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer expired')
+        response = self.login()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['profile']['username'], self.registration_data['username'])
+
+    def test_invalid_username_is_rejected(self):
+        response = self.register(username='invalid username')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('username', response.data)
+
     def test_unauthenticated_profile_is_rejected(self):
         response = self.client.get(self.profile_url)
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_profile_update_is_scoped_to_bearer_user_even_with_a_foreign_id(self):
+        user = self.create_user()
+        other = User.objects.create_user('other-athlete')
+        UserProfile.objects.filter(user=other).update(display_name='Private')
+        self.client.force_authenticate(user)
+        response = self.client.patch(self.profile_url, {'id': other.pk, 'display_name': 'Mine'}, format='json')
+        self.assertEqual(response.data['id'], user.pk)
+        self.assertEqual(response.data['display_name'], 'Mine')
+        self.assertEqual(UserProfile.objects.get(user=other).display_name, 'Private')
 
     def test_token_refresh_returns_a_new_access_token(self):
         self.create_user()
@@ -288,9 +319,10 @@ class GoogleAuthenticationTests(APITestCase):
         response = self.client.post(self.url, {'credential': 'wrong-audience'}, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(_verify.call_args.kwargs['audience'], ['web-client-id', 'android-client-id'])
 
-    @patch('accounts.google_auth.id_token.verify_oauth2_token', side_effect=ValueError)
-    def test_malformed_token_is_rejected(self, _verify):
+    @patch('accounts.google_auth.id_token._fetch_certs', return_value={})
+    def test_malformed_token_is_rejected(self, _fetch_certs):
         response = self.client.post(self.url, {'credential': 'not-a-jwt'}, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
@@ -343,9 +375,31 @@ class GoogleAuthenticationTests(APITestCase):
             email='nandhan@example.com',
             password='StrongPassword123',
         )
-        verify.return_value = self.claims
+        verify.return_value = {**self.claims, 'hd': 'example.com'}
 
         response = self.client.post(self.url, {'credential': 'valid'}, format='json')
 
         self.assertEqual(response.data['user']['id'], existing.id)
         self.assertEqual(User.objects.count(), 1)
+
+    @override_settings(GOOGLE_CLIENT_IDS=())
+    def test_missing_google_configuration_returns_service_unavailable(self):
+        response = self.client.post(self.url, {'credential': 'valid'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.data['detail'], 'Google login is not configured.')
+
+    @patch('accounts.serializers.verify_google_identity_token')
+    def test_unmanaged_email_never_links_a_password_account(self, verify):
+        User.objects.create_user('existing', email=self.claims['email'], password='StrongPassword123')
+        verify.return_value = self.claims
+        response = self.client.post(self.url, {'credential': 'valid'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertFalse(SocialAccount.objects.exists())
+
+    @patch('accounts.serializers.verify_google_identity_token')
+    def test_second_google_subject_with_same_email_cannot_access_existing_account(self, verify):
+        verify.return_value = {**self.claims, 'hd': 'example.com'}
+        self.assertEqual(self.client.post(self.url, {'credential': 'first'}).status_code, 200)
+        verify.return_value = {**verify.return_value, 'sub': 'different-google-subject'}
+        self.assertEqual(self.client.post(self.url, {'credential': 'second'}).status_code, 401)
+        self.assertEqual(SocialAccount.objects.count(), 1)

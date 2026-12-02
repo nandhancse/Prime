@@ -1,12 +1,12 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils.text import slugify
 from rest_framework import serializers
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .google_auth import GoogleTokenError, verify_google_identity_token
+from .google_auth import GoogleTokenError, GoogleUnavailable, verify_google_identity_token
 from .models import SocialAccount, UserProfile
 
 
@@ -69,10 +69,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at']
 
     def validate(self, attrs):
-        completing = attrs.get(
-            'onboarding_completed',
-            getattr(self.instance, 'onboarding_completed', False),
-        )
+        already_complete = getattr(self.instance, 'onboarding_completed', False)
+        if already_complete and attrs.get('onboarding_completed') is False:
+            raise serializers.ValidationError({'onboarding_completed': 'Setup is already complete.'})
+        completing = attrs.get('onboarding_completed') is True and not already_complete
         split = attrs.get(
             'current_training_split',
             getattr(self.instance, 'current_training_split', UserProfile.TrainingSplit.NONE),
@@ -110,7 +110,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    username = serializers.CharField(required=True)
+    username = serializers.CharField(
+        max_length=150,
+        validators=User._meta.get_field('username').validators,
+    )
     password = serializers.CharField(
         min_length=8,
         required=True,
@@ -129,7 +132,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         fields = ['username', 'password', 'confirm_password']
 
     def validate_username(self, value):
-        username = value.strip()
+        username = User.normalize_username(value.strip())
         if not username:
             raise serializers.ValidationError('Username is required.')
         if User.objects.filter(username__iexact=username).exists():
@@ -142,12 +145,18 @@ class RegisterSerializer(serializers.ModelSerializer):
                 {'confirm_password': 'Passwords do not match.'}
             )
 
-        validate_password(attrs['password'])
+        validate_password(attrs['password'], user=User(username=attrs['username']))
         return attrs
 
     def create(self, validated_data):
         validated_data.pop('confirm_password')
-        return User.objects.create_user(**validated_data)
+        try:
+            with transaction.atomic():
+                return User.objects.create_user(**validated_data)
+        except IntegrityError as error:
+            if User.objects.filter(username=validated_data['username']).exists():
+                raise serializers.ValidationError({'username': 'A user with this username already exists.'}) from error
+            raise
 
 
 class LoginSerializer(serializers.Serializer):
@@ -171,12 +180,18 @@ class LoginSerializer(serializers.Serializer):
         if not user.is_active:
             raise AuthenticationFailed('This account is inactive.')
 
-        refresh = RefreshToken.for_user(user)
-        return {
-            'access': str(refresh.access_token),
-            'refresh': str(refresh),
-            'user': UserSerializer(user).data,
-        }
+        return session_data(user)
+
+
+def session_data(user):
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    refresh = RefreshToken.for_user(user)
+    return {
+        'access': str(refresh.access_token),
+        'refresh': str(refresh),
+        'user': UserSerializer(user).data,
+        'profile': UserProfileSerializer(profile).data,
+    }
 
 
 def available_username(name, email):
@@ -190,67 +205,81 @@ def available_username(name, email):
     return candidate
 
 
+class GoogleServiceUnavailable(APIException):
+    status_code = 503
+
+
 class GoogleLoginSerializer(serializers.Serializer):
-    credential = serializers.CharField(required=True, trim_whitespace=True)
+    credential = serializers.CharField(max_length=10000)
 
     def validate(self, attrs):
         try:
             claims = verify_google_identity_token(attrs['credential'])
         except GoogleTokenError as error:
             raise AuthenticationFailed(str(error)) from error
+        except GoogleUnavailable as error:
+            raise GoogleServiceUnavailable(str(error)) from error
 
         subject = claims.get('sub')
         email = User.objects.normalize_email(claims.get('email', '')).strip()
-        email_verified = claims.get('email_verified') is True
-        if not subject or not email or not email_verified:
+        if not subject or not email or claims.get('email_verified') is not True:
             raise AuthenticationFailed('Google account email could not be verified.')
 
-        name = (claims.get('name') or '').strip()
-        avatar_url = (claims.get('picture') or '').strip()
+        name = (claims.get('name') or '').strip()[:120]
+        avatar_url = (claims.get('picture') or '').strip()[:200]
+        identity = SocialAccount.objects.select_related('user').filter(
+            provider=SocialAccount.Provider.GOOGLE,
+            provider_user_id=subject,
+        )
+        try:
+            user = self.map_identity(identity, subject, email, name, avatar_url, claims.get('hd'))
+        except IntegrityError:
+            # A concurrent first login may have committed the same Google identity.
+            social = identity.first()
+            if social is None:
+                raise
+            user = social.user
+        if not user.is_active:
+            raise AuthenticationFailed('This account is inactive.')
+        return session_data(user)
 
-        with transaction.atomic():
-            social = SocialAccount.objects.select_related('user').filter(
+    @staticmethod
+    @transaction.atomic
+    def map_identity(identity, subject, email, name, avatar_url, hosted_domain):
+        social = identity.first()
+        if social:
+            user = social.user
+            if not user.is_active:
+                raise AuthenticationFailed('This account is inactive.')
+            for field, value in {'email': email, 'display_name': name, 'avatar_url': avatar_url}.items():
+                setattr(social, field, value)
+            social.save(update_fields=['email', 'display_name', 'avatar_url', 'updated_at'])
+        else:
+            matches = list(User.objects.select_for_update().filter(email__iexact=email).order_by('id')[:2])
+            user = matches[0] if matches else None
+            if user and (
+                len(matches) > 1
+                or not (email.lower().endswith('@gmail.com') or hosted_domain)
+                or user.social_accounts.filter(provider=SocialAccount.Provider.GOOGLE).exclude(
+                    provider_user_id=subject,
+                ).exists()
+            ):
+                raise AuthenticationFailed('Use your existing PRime login for this account.')
+            if user is None:
+                user = User.objects.create_user(username=available_username(name, email), email=email)
+            if not user.is_active:
+                raise AuthenticationFailed('This account is inactive.')
+            SocialAccount.objects.create(
+                user=user,
                 provider=SocialAccount.Provider.GOOGLE,
                 provider_user_id=subject,
-            ).first()
+                email=email,
+                display_name=name,
+                avatar_url=avatar_url,
+            )
 
-            if social:
-                user = social.user
-                changed = []
-                for field, value in (
-                    ('email', email),
-                    ('display_name', name),
-                    ('avatar_url', avatar_url),
-                ):
-                    if getattr(social, field) != value:
-                        setattr(social, field, value)
-                        changed.append(field)
-                if changed:
-                    social.save(update_fields=[*changed, 'updated_at'])
-            else:
-                user = User.objects.filter(email__iexact=email).order_by('id').first()
-                if user is None:
-                    user = User.objects.create_user(
-                        username=available_username(name, email),
-                        email=email,
-                    )
-                social = SocialAccount.objects.create(
-                    user=user,
-                    provider=SocialAccount.Provider.GOOGLE,
-                    provider_user_id=subject,
-                    email=email,
-                    display_name=name,
-                    avatar_url=avatar_url,
-                )
-
-            profile, _ = UserProfile.objects.get_or_create(user=user)
-            if name and not profile.display_name:
-                profile.display_name = name
-                profile.save(update_fields=['display_name', 'updated_at'])
-
-        refresh = RefreshToken.for_user(user)
-        return {
-            'access': str(refresh.access_token),
-            'refresh': str(refresh),
-            'user': UserSerializer(user).data,
-        }
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        if name and not profile.display_name:
+            profile.display_name = name
+            profile.save(update_fields=['display_name', 'updated_at'])
+        return user

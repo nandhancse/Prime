@@ -2,13 +2,26 @@ apply plugin: 'com.android.application'
 
 def keyProperties = new Properties()
 def keyPropertiesFile = rootProject.file('key.properties')
-def releaseSigningConfigured = keyPropertiesFile.exists()
+def signingEnvironment = [
+    storeFile: 'PRIME_SIGNING_STORE_FILE',
+    storePassword: 'PRIME_SIGNING_STORE_PASSWORD',
+    keyAlias: 'PRIME_SIGNING_KEY_ALIAS',
+    keyPassword: 'PRIME_SIGNING_KEY_PASSWORD',
+]
 
-if (releaseSigningConfigured) {
+if (System.getenv('PRIME_SIGNING_STORE_FILE')) {
+    signingEnvironment.each { property, variable ->
+        def value = System.getenv(variable)
+        if (value) keyProperties.setProperty(property, value)
+    }
+} else if (keyPropertiesFile.exists()) {
     keyPropertiesFile.withInputStream { keyProperties.load(it) }
+}
+def releaseSigningConfigured = !keyProperties.isEmpty()
+if (releaseSigningConfigured) {
     ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].each { key ->
         if (!keyProperties.getProperty(key)?.trim()) {
-            throw new GradleException("Missing ${key} in key.properties")
+            throw new GradleException("Missing release signing property: ${key}")
         }
     }
 }
@@ -50,12 +63,6 @@ android {
     }
 }
 
-repositories {
-    flatDir{
-        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
-    }
-}
-
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
@@ -73,11 +80,15 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
+tasks.matching { it.name == 'packageRelease' || it.name == 'packageReleaseBundle' }.configureEach {
+    doFirst {
+        if (!releaseSigningConfigured) {
+            throw new GradleException('Configure the existing PRime release signing key before packaging a release.')
+        }
     }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+def servicesJSON = file('google-services.json')
+if (servicesJSON.isFile() && servicesJSON.length() > 0) {
+    apply plugin: 'com.google.gms.google-services'
 }

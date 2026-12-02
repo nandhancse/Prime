@@ -1068,7 +1068,7 @@ label > span,
   .exercise-target-grid { grid-template-columns: repeat(3, 1fr); }
   .workout-page { padding: .75rem .75rem 7rem; }
   .workout-header { top: .3rem; padding: .8rem; }
-  .workout-header-actions .text-button { display: none; }
+  .workout-header-actions .button-primary { display: none; }
   .workout-header .button { min-height: 44px; padding: .6rem .8rem; }
   .workout-exercise-card { padding: .85rem .7rem; }
   .set-table-heading { display: none; }
@@ -1076,7 +1076,7 @@ label > span,
   .workout-set-row label span { display: block; font-size: .6rem; color: var(--text-muted); }
   .set-remove-button { position: absolute; right: 0; top: -8px; }
   .workout-set-row small { left: 40px; }
-  .workout-mobile-finish { position: fixed; z-index: 85; right: .65rem; bottom: .65rem; left: .65rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .6rem; border: 1px solid var(--border-strong); border-radius: 1rem; background: rgba(14, 18, 15, .98); }
+  .workout-mobile-finish { position: fixed; z-index: 85; right: .65rem; bottom: max(.65rem, env(safe-area-inset-bottom)); left: .65rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .6rem; border: 1px solid var(--border-strong); border-radius: 1rem; background: rgba(14, 18, 15, .98); }
   .workout-mobile-finish div { display: grid; }
   .workout-mobile-finish span { color: var(--text-muted); font-size: .62rem; }
   .workout-mobile-finish .button { min-height: 44px; }

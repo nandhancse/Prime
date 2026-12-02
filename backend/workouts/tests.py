@@ -16,12 +16,10 @@ class WorkoutApiTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user('athlete', password='StrongPassword123')
         self.other_user = User.objects.create_user('other-athlete', password='StrongPassword123')
-        muscle = MuscleGroup.objects.create(name='Quadriceps')
-        equipment = Equipment.objects.create(name='Barbell')
-        self.exercise = Exercise.objects.create(
-            name='Barbell Back Squat',
-            primary_muscle=muscle,
-            equipment=equipment,
+        muscle, _ = MuscleGroup.objects.get_or_create(name='Quadriceps')
+        equipment, _ = Equipment.objects.get_or_create(name='Barbell')
+        self.exercise, _ = Exercise.objects.get_or_create(
+            name='Barbell Back Squat', is_custom=False, defaults={'primary_muscle': muscle, 'equipment': equipment},
         )
         self.program = WorkoutProgram.objects.create(user=self.user, name='Strength')
         self.day = ProgramDay.objects.create(
@@ -134,7 +132,7 @@ class WorkoutApiTests(APITestCase):
             WorkoutSession.Status.COMPLETED,
         )
 
-    def test_completion_rejects_repeat_and_cancelled_workout_is_excluded_from_history(self):
+    def test_completion_is_idempotent_and_cancelled_workout_is_excluded_from_history(self):
         completed_start = self.start_workout()
         completed_id = completed_start.data['id']
         first_complete = self.client.post(reverse('workout-complete', args=[completed_id]))
@@ -146,9 +144,27 @@ class WorkoutApiTests(APITestCase):
         history = self.client.get(reverse('workout-list'))
 
         self.assertEqual(first_complete.status_code, status.HTTP_200_OK)
-        self.assertEqual(repeated_complete.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(repeated_complete.status_code, status.HTTP_200_OK)
+        self.assertEqual(repeated_complete.data['completion_summary'], first_complete.data['completion_summary'])
+        self.assertEqual(WorkoutSession.objects.get(id=completed_id).xp_transactions.count(), 1)
         self.assertEqual(cancel_response.status_code, status.HTTP_200_OK)
         self.assertEqual([item['id'] for item in history.data], [completed_id])
+
+    def test_start_reuses_the_same_session_and_sets(self):
+        first = self.start_workout()
+        repeated = self.start_workout()
+        self.assertEqual(repeated.status_code, status.HTTP_200_OK)
+        self.assertEqual(first.data['id'], repeated.data['id'])
+        self.assertEqual(WorkoutSet.objects.count(), 3)
+        self.assertEqual(WorkoutSession.objects.count(), 1)
+
+    def test_start_and_complete_validate_bad_input(self):
+        response = self.client.post(reverse('workout-start'), {'program_day_id': 'invalid'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        workout_id = self.start_workout().data['id']
+        response = self.client.post(reverse('workout-complete', args=[workout_id]), {'notes': None}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(WorkoutSession.objects.get(id=workout_id).status, WorkoutSession.Status.IN_PROGRESS)
 
     def test_only_incomplete_extra_sets_can_be_deleted(self):
         response = self.start_workout()

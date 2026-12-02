@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from exercises.models import Equipment, Exercise, MuscleGroup
+from workouts.models import WorkoutSession
 from .models import WorkoutProgram
 
 
@@ -14,12 +15,10 @@ class ProgramApiTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user('program-owner', password='StrongPassword123')
         self.other_user = User.objects.create_user('other-owner', password='StrongPassword123')
-        muscle = MuscleGroup.objects.create(name='Back')
-        equipment = Equipment.objects.create(name='Cable')
-        self.exercise = Exercise.objects.create(
-            name='Lat Pulldown',
-            primary_muscle=muscle,
-            equipment=equipment,
+        muscle, _ = MuscleGroup.objects.get_or_create(name='Back')
+        equipment, _ = Equipment.objects.get_or_create(name='Cable')
+        self.exercise, _ = Exercise.objects.get_or_create(
+            name='Lat Pulldown', is_custom=False, defaults={'primary_muscle': muscle, 'equipment': equipment},
         )
         self.client.force_authenticate(self.user)
 
@@ -95,3 +94,61 @@ class ProgramApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('days', response.data)
+
+    def test_nested_edit_keeps_day_and_exercise_ids_when_reordered(self):
+        payload = self.program_payload()
+        second_day = {**payload['days'][0], 'name': 'Upper', 'order': 1}
+        payload['days'].append(second_day)
+        created = self.client.post(reverse('program-list'), payload, format='json').data
+        first, second = created['days']
+        session = WorkoutSession.objects.create(
+            user=self.user, program_id=created['id'], program_day_id=first['id'], name='Pull',
+        )
+        for data, saved in zip(payload['days'], created['days'], strict=True):
+            data['id'] = saved['id']
+            data['exercises'] = [{**data['exercises'][0], 'id': saved['exercises'][0]['id']}]
+            data['order'] = 1 - data['order']
+        payload['days'][0]['name'] = 'Back day'
+        response = self.client.put(reverse('program-detail', args=[created['id']]), payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([day['id'] for day in response.data['days']], [second['id'], first['id']])
+        self.assertEqual(response.data['days'][1]['exercises'][0]['id'], first['exercises'][0]['id'])
+        session.refresh_from_db()
+        self.assertEqual(session.program_day_id, first['id'])
+
+    def test_nested_duplicate_and_foreign_custom_exercise_are_rejected(self):
+        payload = self.program_payload()
+        exercises = payload['days'][0]['exercises']
+        exercises.append({**exercises[0], 'order': 1})
+        response = self.client.post(reverse('program-list'), payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        private = Exercise.objects.create(
+            name='Private row', primary_muscle=self.exercise.primary_muscle,
+            equipment=self.exercise.equipment, is_custom=True, created_by=self.other_user,
+        )
+        exercises[1]['exercise_id'] = private.id
+        response = self.client.post(reverse('program-list'), payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(WorkoutProgram.objects.exists())
+
+    def test_bad_nested_ids_leave_the_existing_program_unchanged(self):
+        payload = self.program_payload()
+        created = self.client.post(reverse('program-list'), payload, format='json').data
+        url = reverse('program-detail', args=[created['id']])
+        payload['name'] = 'Should roll back'
+        payload['days'][0]['id'] = created['days'][0]['id']
+        payload['days'][0]['exercises'][0]['id'] = 999999
+        response = self.client.put(url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.client.get(url).data, created)
+
+    def test_direct_day_and_exercise_creates_validate_order_and_duplicates(self):
+        created = self.client.post(reverse('program-list'), self.program_payload(), format='json').data
+        program_url = reverse('program-days', args=[created['id']])
+        self.assertEqual(self.client.post(program_url, {'name': 'Rest', 'order': 0}).status_code, 400)
+        self.assertEqual(self.client.post(program_url, {'name': 'Rest'}).data['order'], 1)
+        day_id = created['days'][0]['id']
+        exercise_url = reverse('program-day-exercise-create', args=[day_id])
+        self.assertEqual(self.client.post(exercise_url, {'exercise_id': self.exercise.id}).status_code, 400)
+        detail_url = reverse('program-day-detail', args=[day_id])
+        self.assertEqual(self.client.patch(detail_url, {'is_rest_day': True}, format='json').status_code, 400)

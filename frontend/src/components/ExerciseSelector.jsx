@@ -1,15 +1,20 @@
 import { useMemo, useState } from 'react'
+import { filterExercises } from '../utils/programBuilder.js'
+import ErrorMessage from './ErrorMessage.jsx'
+import LoadingSpinner from './LoadingSpinner.jsx'
 
 
-function ExerciseSelector({ exercises, excludedIds = [], onSelect }) {
+function ExerciseSelector({ library, excludedIds, onRetry, onSelect }) {
   const [search, setSearch] = useState('')
+  const { exercises, loading, error } = library
   const filtered = useMemo(
-    () => exercises.filter((exercise) => (
-      !excludedIds.includes(exercise.id)
-      && exercise.name.toLowerCase().includes(search.trim().toLowerCase())
-    )),
+    () => filterExercises(exercises, excludedIds, search),
     [excludedIds, exercises, search],
   )
+
+  if (loading) return <LoadingSpinner label="Loading exercises..." />
+  if (error) return <div><ErrorMessage message={error} /><button className="text-button" type="button" onClick={onRetry}>Retry loading exercises</button></div>
+  if (!exercises.length) return <p>The exercise library is empty. Add a custom exercise from Exercises.</p>
 
   return (
     <div className="exercise-selector">
@@ -24,7 +29,7 @@ function ExerciseSelector({ exercises, excludedIds = [], onSelect }) {
             <span>{exercise.primary_muscle?.name || 'Muscle'} · {exercise.equipment?.name || 'Equipment'}</span>
           </button>
         ))}
-        {filtered.length === 0 && <p>No matching exercises available.</p>}
+        {filtered.length === 0 && <p>{search.trim() ? 'No unassigned exercises match your search.' : 'All available exercises are already on this day.'}</p>}
       </div>
     </div>
   )

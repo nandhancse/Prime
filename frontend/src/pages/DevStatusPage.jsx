@@ -30,8 +30,6 @@ function DevStatusPage() {
   const [error, setError] = useState('')
 
   const runChecks = useCallback(async () => {
-    setLoading(true)
-    setError('')
 
     const results = await Promise.allSettled([
       api.get('health/').then((response) => response.data),
@@ -60,6 +58,12 @@ function DevStatusPage() {
     runChecks()
   }, [runChecks])
 
+  function reload() {
+    setLoading(true)
+    setError('')
+    runChecks()
+  }
+
   return (
     <main className="app-page">
       <PageHeader
@@ -67,7 +71,7 @@ function DevStatusPage() {
         title="PRime system status"
         description="A safe overview of the local API connections used by the current session. No credentials or tokens are displayed."
         actions={(
-          <button className="button button-secondary" type="button" onClick={runChecks} disabled={loading}>
+          <button className="button button-secondary" type="button" onClick={reload} disabled={loading}>
             {loading ? 'Checking...' : 'Run checks'}
           </button>
         )}
@@ -84,7 +88,7 @@ function DevStatusPage() {
         </div>
       </section>
 
-      <ErrorMessage message={error} onRetry={runChecks} />
+      <ErrorMessage message={error} onRetry={reload} />
 
       {loading ? (
         <LoadingSpinner label="Checking PRime services..." />

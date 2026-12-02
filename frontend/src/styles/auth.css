@@ -181,6 +181,10 @@
 }
 
 .google-native-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   border: 1px solid var(--border-strong);
   border-radius: .75rem;
   color: var(--text-primary);
@@ -188,6 +192,14 @@
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+}
+
+.google-native-button::before {
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff url('../assets/google-g.png') center / 18px auto no-repeat;
+  content: '';
 }
 
 .google-native-button:disabled {

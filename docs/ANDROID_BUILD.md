@@ -8,7 +8,7 @@ com.prime.workout
 
 Changing it later requires new Google Android OAuth credentials.
 
-The first release is `versionName 1.0.0`, `versionCode 1`. Increment
+PRime v2 uses `versionName 2.0.0` and `versionCode 2`. Increment
 `versionCode` for every future release, even when only `versionName` changes.
 
 ## Requirements
@@ -110,7 +110,7 @@ not signed for distribution.
 ## Install on a phone
 
 Enable installation from the file/browser app used to open the APK, then open
-`prime-v1.0.0.apk`. Android normally warns when installing an APK distributed
+`prime-v2.0.0.apk`. Android normally warns when installing an APK distributed
 outside Google Play. Only proceed with an APK you built or downloaded from the
 official PRime GitHub Release.
 

@@ -44,6 +44,9 @@ coverage/
 # Android signing and local SDK paths
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.dpapi
 *.apk
 *.aab
 key.properties

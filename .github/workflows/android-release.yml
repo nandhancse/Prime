@@ -73,8 +73,8 @@ jobs:
             sdkmanager 'build-tools;36.0.0'
           fi
           "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/prime-apk-certs.txt"
-          grep -Fxi 'Signer #1 certificate SHA-1 digest: 0d7cf439cb60f639fc8a675ba1a6193f2f846222' "$RUNNER_TEMP/prime-apk-certs.txt"
-          [[ "$(grep -c 'certificate SHA-1 digest:' "$RUNNER_TEMP/prime-apk-certs.txt")" == 1 ]]
+          grep -Fxi 'Signer #1 certificate SHA-256 digest: 92ee9b8a89495f19804ad026091c3ed6cdfd64c6b54dd6b6762643ef617a6b2d' "$RUNNER_TEMP/prime-apk-certs.txt"
+          [[ "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/prime-apk-certs.txt")" == 1 ]]
           metadata="$output/output-metadata.json"
           version="$(jq -r '.elements[0].versionName' "$metadata")"
           code="$(jq -r '.elements[0].versionCode' "$metadata")"

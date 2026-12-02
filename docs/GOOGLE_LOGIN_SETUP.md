@@ -93,10 +93,14 @@ different from the debug certificate. Create an additional Android OAuth
 client for the release SHA-1 when necessary. Debug and release Android OAuth
 credentials may both be required.
 
+For PRime v2.0.0, register `com.prime.workout` and SHA-1
+`F8:38:4C:B4:3E:79:C1:49:E8:DC:E4:DC:4A:6C:E4:FA:C6:3E:37:CE`
+in the same Google Cloud project as the existing web client.
+
 To inspect the release certificate after creating the keystore:
 
 ```powershell
-keytool -list -v -keystore prime-release-key.jks -alias prime
+keytool -list -v -keystore prime-release-2026.p12 -alias prime-release-2026
 ```
 
 The Android client identifies the package/signing pair. Credential Manager

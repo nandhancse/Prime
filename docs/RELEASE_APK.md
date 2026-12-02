@@ -44,9 +44,8 @@ as a durable only copy.
 ## Version and validate
 
 1. For a new release, set both `versionName` and `versionCode` in
-   `frontend/android/app/build.gradle`. After `1.0.0` (1), typical versions
-   are `1.0.1` (2), `1.0.2` (3), and `1.1.0` (4). Use a code greater
-   than every distributed build.
+   `frontend/android/app/build.gradle`. After `2.0.0` (2), a `2.0.1` build
+   would use code 3. Use a code greater than every distributed build.
 2. Run **Build signed PRime APK** manually on the trusted commit. The
    workflow checks the application ID, the APK version, and the certificate
    before uploading the APK and its SHA-256 checksum as a build artifact.

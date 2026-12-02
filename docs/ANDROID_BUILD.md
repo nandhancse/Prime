@@ -76,17 +76,11 @@ frontend/android/app/build/outputs/apk/debug/app-debug.apk
 
 ## Release APK
 
-Generate the private release key once. Choose and securely store your own
-passwords when `keytool` prompts:
-
-```powershell
-keytool -genkeypair -v -keystore prime-release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias prime
-```
-
-Copy `frontend/android/key.properties.example` to
-`frontend/android/key.properties` and fill in the four values. `storeFile` is
-relative to `frontend/android/`, so the example expects the key there. Both
-files are ignored by Git.
+Reuse the PRime v2 signing key for release builds. See the
+[release guide](RELEASE_APK.md) for the expected certificate and signing
+environment variables. For local use, you can also copy
+`frontend/android/key.properties.example` to `frontend/android/key.properties`
+and reference the keystore in its private storage location.
 
 ```powershell
 cd frontend\android
@@ -100,12 +94,12 @@ frontend/android/app/build/outputs/apk/release/app-release.apk
 ```
 
 Keep the keystore and passwords backed up securely. Never commit `.jks`,
-`.keystore`, `key.properties`, signing passwords, or `local.properties`.
+`.keystore`, `.p12`, `key.properties`, signing passwords, or `local.properties`.
 Losing this key can prevent future PRime versions from updating an existing
 installation.
 
-If `key.properties` is absent, debug builds still work and release builds are
-not signed for distribution.
+The signing environment variables or `key.properties` are required to build a
+release APK. Debug builds use Android's debug signer.
 
 ## Install on a phone
 
@@ -113,6 +107,10 @@ Enable installation from the file/browser app used to open the APK, then open
 `prime-v2.0.0.apk`. Android normally warns when installing an APK distributed
 outside Google Play. Only proceed with an APK you built or downloaded from the
 official PRime GitHub Release.
+
+PRime v2.0.0 uses a new signing certificate. If v1.0.0 is installed, uninstall
+v1.0.0 before installing v2.0.0. Uninstalling clears local app data. Account
+data already saved to Railway remains available after you sign in again.
 
 ## Icon and splash
 

@@ -1,4 +1,4 @@
-storeFile=prime-release-key.jks
+storeFile=path-to-private-keystore/prime-release-2026.p12
 storePassword=
-keyAlias=prime
+keyAlias=prime-release-2026
 keyPassword=

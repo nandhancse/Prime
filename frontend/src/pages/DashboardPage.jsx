@@ -8,6 +8,7 @@ import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { formatDate, formatDuration, formatWeight } from '../utils/format.js'
+import { recordTitle, recordValue } from '../utils/progress.js'
 import { nextWorkoutDay } from '../utils/workoutDraft.js'
 
 
@@ -49,7 +50,7 @@ function DashboardPage() {
       return
     }
     if (!nextDay) {
-      navigate(data?.active_program ? '/programs' : '/programs/new')
+      navigate(data?.has_programs ? '/programs' : '/programs/new')
       return
     }
     pendingStart.current = true
@@ -75,6 +76,9 @@ function DashboardPage() {
   const weeklyDone = summary?.weekly_workouts_completed || 0
   const progress = Math.min(100, (weeklyDone / weeklyTarget) * 100)
   const needsProgramSetup = !data?.active_program
+  const body = data?.progress_summary?.body
+  const record = data?.progress_summary?.recent_records?.[0]
+  const streak = summary?.current_streak || 0
 
   return (
     <main className="app-page home-page">
@@ -100,19 +104,19 @@ function DashboardPage() {
               : data?.active_workout
                 ? 'Resume workout'
                 : needsProgramSetup
-                  ? 'Build your program'
-                  : 'Start workout'}
+                  ? data.has_programs ? 'Choose a program' : 'Create program'
+                  : nextDay ? 'Start workout' : 'View your program'}
           </strong>
         </button>
 
-        {nextDay && !data?.active_workout && (
+        {data.active_program && (
           <section className="home-program-card">
             <div>
-              <span>{data.active_program.name}</span>
-              <h2>{nextDay.name}</h2>
-              <p>{nextDay.exercises.length} exercises</p>
+              <span>Active program</span>
+              <h2>{data.active_program.name}</h2>
+              {nextDay ? <p>Next · {nextDay.name}</p> : <p>Add a workout day with exercises.</p>}
             </div>
-            <button className="button button-secondary button-small" type="button" onClick={start} disabled={starting}>Start</button>
+            <Link className="button button-secondary button-small" to={'/programs/' + data.active_program.id}>View</Link>
           </section>
         )}
 
@@ -124,10 +128,22 @@ function DashboardPage() {
         </section>
 
         <section className="home-stats" aria-label="Progress summary">
-          <div><Flame size={20} aria-hidden="true" /><strong>{summary?.current_streak || 0} days</strong><span>Streak</span></div>
-          <div><Trophy size={20} aria-hidden="true" /><strong>Lv. {summary?.xp?.current_level || 1}</strong><span>Level</span></div>
+          <div><Flame size={20} aria-hidden="true" /><strong>{streak} {streak === 1 ? 'day' : 'days'}</strong><span>Streak</span></div>
+          <div><Trophy size={20} aria-hidden="true" /><strong>Lv. {summary?.xp?.current_level || 1}</strong><span>{(summary?.xp?.total_xp || 0).toLocaleString()} XP</span></div>
           <div><Scale size={20} aria-hidden="true" /><strong>{data?.progress_summary?.latest_body_weight_kg == null ? '—' : formatWeight(data.progress_summary.latest_body_weight_kg, unit)}</strong><span>Weight</span></div>
         </section>
+
+        {body && <section className="home-program-card">
+          <div>
+            <span>Goal progress</span>
+            {body.goal === 'strength' && <><h2>{record ? record.exercise_name : 'Strength'}</h2>
+              <p>{record ? recordTitle(record) + ' · ' + recordValue(record, unit) : 'Complete working sets to start tracking strength.'}</p></>}
+            {(body.goal === 'fat_loss' || body.goal === 'muscle_gain') && <><h2>{body.latest_kg == null ? 'Body-weight trend' : formatWeight(body.latest_kg, unit)}</h2>
+              <p>{body.target_kg == null ? 'Record measurements to follow your body-weight trend.' : 'Target ' + formatWeight(body.target_kg, unit) + (body.target_percentage == null ? '' : ' · ' + body.target_percentage + '% of target change')}</p></>}
+            {body.goal === 'general_fitness' && <><h2>Training consistency</h2><p>{weeklyDone} of {weeklyTarget} workouts this week</p></>}
+          </div>
+          <Link className="button button-secondary button-small" to={body.target_kg != null || body.goal === 'fat_loss' || body.goal === 'muscle_gain' ? '/progress?view=body' : '/progress'}>Progress</Link>
+        </section>}
 
         <section className="last-workout">
           <div className="section-row"><h2>Last workout</h2><Link to="/history">View history →</Link></div>

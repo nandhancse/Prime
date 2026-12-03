@@ -1,13 +1,14 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
     "test": "node --test",
+    "test:e2e": "node scripts/prime-flow.cjs",
     "test:errors": "node --test src/api/errors.test.js",
     "preview": "vite preview"
   },
@@ -28,6 +29,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
     "oxlint": "^1.71.0",
+    "playwright": "1.65.1",
     "vite": "^8.1.1"
   }
 }

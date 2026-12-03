@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from exercises.models import Equipment, Exercise, MuscleGroup
 from programs.models import ProgramDay, ProgramExercise, WorkoutProgram
+from tracking.models import XPTransaction
 from workouts.models import WorkoutSession, WorkoutSet
 
 
@@ -45,8 +46,17 @@ class ConcurrentWorkoutTests(TransactionTestCase):
         session = WorkoutSession.objects.get(user=user)
         self.assertEqual({body['id'] for _, body in started}, {session.id})
         self.assertEqual(WorkoutSet.objects.filter(workout_exercise__workout_session=session).count(), 3)
+        client = APIClient()
+        client.force_authenticate(user)
+        set_id = started[0][1]['exercises'][0]['sets'][0]['id']
+        saved = client.patch(reverse('workout-set-detail', args=[set_id]), {
+            'weight': '60.00', 'reps': 8, 'is_completed': True,
+        }, format='json')
+        self.assertEqual(saved.status_code, 200)
 
         completed = post_twice(reverse('workout-complete', args=[session.id]), {})
         self.assertEqual([code for code, _ in completed], [200, 200])
         self.assertEqual(completed[0][1]['completion_summary'], completed[1][1]['completion_summary'])
-        self.assertEqual(session.xp_transactions.count(), 1)
+        self.assertCountEqual(session.xp_transactions.values_list('reason', flat=True), [
+            XPTransaction.Reason.WORKOUT_COMPLETE, XPTransaction.Reason.PERSONAL_RECORD,
+        ])

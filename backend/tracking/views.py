@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework import status, viewsets
+from rest_framework import serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
 from rest_framework.fields import DateField
@@ -13,12 +13,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import UserProfile
+from exercises.models import Exercise
 from programs.models import WorkoutProgram
 from programs.serializers import WorkoutProgramSerializer
 from workouts.models import WorkoutSession
 from workouts.serializers import WorkoutSessionSerializer
 
 from .models import BodyMeasurement, PersonalRecord
+from .leaderboard import PERIODS, leaderboard
+from .progression import TRAINING_RANGES, body_progress, training_progress
 from .serializers import (
     BodyMeasurementSerializer,
     PersonalRecordSerializer,
@@ -100,6 +103,50 @@ class StreakSummaryView(APIView):
         return Response(calculate_streak(request.user))
 
 
+class TrainingProgressQuery(serializers.Serializer):
+    program = serializers.CharField(default='active', max_length=19)
+    day = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
+    exercise = serializers.CharField(required=False, max_length=147)
+    range = serializers.ChoiceField(choices=TRAINING_RANGES, default='4w')
+
+    def validate_program(self, value):
+        if value not in ('active', 'all') and (not value.isascii() or not value.isdecimal() or not 1 <= int(value) < 2**63):
+            raise ValidationError('Choose Active program, All workouts or a program.')
+        return value
+
+
+class TrainingProgressView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        query = TrainingProgressQuery(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        values = query.validated_data
+        report = training_progress(
+            request.user, program=values['program'], day=values.get('day'),
+            exercise=values.get('exercise'), period=values['range'],
+        )
+        if report is None:
+            raise ValidationError({'detail': 'This selection is not available in your workout history.'})
+        return Response(report)
+
+
+class LeaderboardView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        period = serializers.ChoiceField(choices=PERIODS).run_validation(request.query_params.get('period', 'weekly'))
+        return Response(leaderboard(request.user, period))
+
+
+class BodyProgressView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        return Response(body_progress(profile))
+
+
 class DashboardAnalyticsView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -122,17 +169,24 @@ class DashboardAnalyticsView(APIView):
             for session in weekly_sessions
             for exercise in session.exercises.all()
             for workout_set in exercise.sets.all()
-            if workout_set.is_completed
+            if workout_set.is_completed and workout_set.reps > 0
         ]
         muscle_distribution = Counter(
             exercise.primary_muscle_name or 'Other'
             for session in weekly_sessions
             for exercise in session.exercises.all()
             for workout_set in exercise.sets.all()
-            if workout_set.is_completed
+            if workout_set.is_completed and workout_set.reps > 0
         )
         total_volume = sum(
-            (workout_set.weight * workout_set.reps for workout_set in weekly_sets),
+            (
+                workout_set.weight * workout_set.reps
+                for session in weekly_sessions
+                for exercise in session.exercises.all()
+                if exercise.load_type not in {Exercise.LoadType.BODYWEIGHT, Exercise.LoadType.ASSISTED}
+                for workout_set in exercise.sets.all()
+                if workout_set.is_completed
+            ),
             Decimal('0'),
         )
 
@@ -190,6 +244,7 @@ class DashboardAnalyticsView(APIView):
                 WorkoutProgramSerializer(active_program, context={'request': request}).data
                 if active_program else None
             ),
+            'has_programs': bool(active_program) or WorkoutProgram.objects.filter(user=user).exists(),
             'active_workout': (
                 WorkoutSessionSerializer(active_workout, context={'request': request}).data
                 if active_workout else None
@@ -213,6 +268,7 @@ class DashboardAnalyticsView(APIView):
                 ],
             },
             'progress_summary': {
+                'body': body_progress(profile),
                 'latest_body_weight_kg': float(latest_weight) if latest_weight is not None else None,
                 'weight_change_kg': weight_change,
                 'recent_records': PersonalRecordSerializer(recent_records, many=True).data,

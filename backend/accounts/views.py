@@ -64,4 +64,10 @@ class ProfileView(RetrieveUpdateAPIView):
 
     def get_object(self):
         profile, _ = UserProfile.objects.get_or_create(user=self.request.user)
+        if self.request.method in {'PATCH', 'PUT'}:
+            return UserProfile.objects.select_for_update().get(pk=profile.pk)
         return profile
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)

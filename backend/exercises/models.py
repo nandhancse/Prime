@@ -56,6 +56,11 @@ class Equipment(models.Model):
 
 
 class Exercise(models.Model):
+    class LoadType(models.TextChoices):
+        WEIGHTED = 'weighted', 'Weighted'
+        BODYWEIGHT = 'bodyweight', 'Bodyweight'
+        ASSISTED = 'assisted', 'Assisted'
+
     name = models.CharField(max_length=140)
     slug = models.SlugField(max_length=180, unique=True, blank=True)
     primary_muscle = models.ForeignKey(
@@ -74,6 +79,7 @@ class Exercise(models.Model):
         related_name='exercises',
     )
     instructions = models.TextField(blank=True)
+    load_type = models.CharField(max_length=12, choices=LoadType.choices, default=LoadType.WEIGHTED)
     is_custom = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

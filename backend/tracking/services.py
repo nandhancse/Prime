@@ -1,14 +1,16 @@
 from collections import defaultdict
-from datetime import timedelta
+from datetime import timedelta, timezone as utc_timezone
 from decimal import Decimal, ROUND_HALF_UP
 
-from django.db.models import Max, Sum
+from django.db.models import Max, Min, Sum
 from django.utils import timezone
 
 from accounts.models import UserProfile
-from workouts.models import WorkoutSession
+from exercises.models import Exercise
+from workouts.models import WorkoutSession, WorkoutSet
 
 from .models import BodyMeasurement, PersonalRecord, XPTransaction
+from .progression import estimated_strength
 
 
 TWO_PLACES = Decimal('0.01')
@@ -19,11 +21,16 @@ def level_threshold(level):
     return 50 * step * step + 200 * step
 
 
-def get_xp_summary(user, recent_limit=8):
-    total_xp = user.xp_transactions.aggregate(total=Sum('amount'))['total'] or 0
+def level_for_xp(total_xp):
     level = 1
     while total_xp >= level_threshold(level + 1):
         level += 1
+    return level
+
+
+def get_xp_summary(user, recent_limit=8):
+    total_xp = user.xp_transactions.aggregate(total=Sum('amount'))['total'] or 0
+    level = level_for_xp(total_xp)
     current_threshold = level_threshold(level)
     next_threshold = level_threshold(level + 1)
     span = max(1, next_threshold - current_threshold)
@@ -52,12 +59,15 @@ def award_xp(user, amount, reason, reference, workout=None, measurement=None):
     return transaction, created
 
 
-def calculate_streak(user):
-    completed_values = WorkoutSession.objects.filter(
-        user=user,
-        status=WorkoutSession.Status.COMPLETED,
-        completed_at__isnull=False,
-    ).values_list('completed_at', flat=True)
+def completed_workouts(user):
+    return WorkoutSession.objects.filter(
+        user=user, status=WorkoutSession.Status.COMPLETED, completed_at__isnull=False,
+    )
+
+
+def calculate_streak(user, *, qualifying_sessions=None):
+    sessions = qualifying_sessions if qualifying_sessions is not None else completed_workouts(user)
+    completed_values = sessions.values_list('completed_at', flat=True)
     dates = sorted({timezone.localdate(value) for value in completed_values})
 
     if not dates:
@@ -93,17 +103,18 @@ def calculate_streak(user):
 
 def _create_record_if_higher(
     *, workout, workout_exercise, record_type, value, reference, workout_set=None,
-    weight=Decimal('0'), repetitions=0, filters=None,
+    weight=Decimal('0'), repetitions=0, filters=None, lower_is_better=False,
 ):
     filters = filters or {}
     value = value.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    aggregate = Min if lower_is_better else Max
     previous = PersonalRecord.objects.filter(
         user=workout.user,
         exercise_id=workout_exercise.exercise_id,
         record_type=record_type,
         **filters,
-    ).aggregate(value=Max('record_value'))['value']
-    if previous is not None and value <= previous:
+    ).aggregate(value=aggregate('record_value'))['value']
+    if previous is not None and (value >= previous if lower_is_better else value <= previous):
         return None
 
     record, created = PersonalRecord.objects.get_or_create(
@@ -131,10 +142,37 @@ def detect_personal_records(workout):
     for workout_exercise in workout_exercises:
         if not workout_exercise.exercise_id:
             continue
-        completed_sets = [
+        working_sets = [
             item for item in workout_exercise.sets.all()
-            if item.is_completed and item.weight > 0 and item.reps > 0
+            if item.is_completed and item.reps > 0
         ]
+        if workout_exercise.load_type in {Exercise.LoadType.BODYWEIGHT, Exercise.LoadType.ASSISTED}:
+            if not working_sets:
+                continue
+            item = max(working_sets, key=lambda entry: (entry.reps, -entry.weight))
+            assisted = workout_exercise.load_type == Exercise.LoadType.ASSISTED
+            record = _create_record_if_higher(
+                workout=workout, workout_exercise=workout_exercise,
+                record_type=PersonalRecord.RecordType.ASSISTED_REPS if assisted else PersonalRecord.RecordType.BODYWEIGHT_REPS,
+                value=Decimal(item.reps), weight=item.weight, repetitions=item.reps, workout_set=item,
+                filters={'weight': item.weight} if assisted else None,
+                reference=f'workout:{workout.id}:exercise:{workout_exercise.id}:working-reps',
+            )
+            if record:
+                created_records.append(record)
+            if assisted:
+                item = min(working_sets, key=lambda entry: (entry.weight, -entry.reps))
+                record = _create_record_if_higher(
+                    workout=workout, workout_exercise=workout_exercise,
+                    record_type=PersonalRecord.RecordType.LEAST_ASSISTANCE,
+                    value=item.weight, weight=item.weight, repetitions=item.reps, workout_set=item,
+                    reference=f'workout:{workout.id}:exercise:{workout_exercise.id}:assistance',
+                    lower_is_better=True,
+                )
+                if record:
+                    created_records.append(record)
+            continue
+        completed_sets = [item for item in working_sets if item.weight > 0]
         if not completed_sets:
             continue
 
@@ -175,25 +213,21 @@ def detect_personal_records(workout):
             if record:
                 created_records.append(record)
 
-        best_one_rep_max_set = max(
-            completed_sets,
-            key=lambda item: item.weight * (Decimal('1') + Decimal(item.reps) / Decimal('30')),
+        estimates = [(estimated_strength(item.weight, item.reps), item) for item in completed_sets]
+        estimate, item = max(
+            ((value, item) for value, item in estimates if value is not None),
+            default=(None, None), key=lambda pair: pair[0],
         )
-        estimated_one_rep_max = best_one_rep_max_set.weight * (
-            Decimal('1') + Decimal(best_one_rep_max_set.reps) / Decimal('30')
-        )
-        record = _create_record_if_higher(
-            workout=workout,
-            workout_exercise=workout_exercise,
-            record_type=PersonalRecord.RecordType.ESTIMATED_ONE_REP_MAX,
-            value=estimated_one_rep_max,
-            weight=best_one_rep_max_set.weight,
-            repetitions=best_one_rep_max_set.reps,
-            workout_set=best_one_rep_max_set,
-            reference=f'workout:{workout.id}:exercise:{workout_exercise.id}:estimated-1rm',
-        )
-        if record:
-            created_records.append(record)
+        if estimate is not None:
+            record = _create_record_if_higher(
+                workout=workout, workout_exercise=workout_exercise,
+                record_type=PersonalRecord.RecordType.ESTIMATED_ONE_REP_MAX,
+                value=estimate, weight=item.weight, repetitions=item.reps, workout_set=item,
+                filters={'repetitions__range': (1, 12)},
+                reference=f'workout:{workout.id}:exercise:{workout_exercise.id}:estimated-1rm',
+            )
+            if record:
+                created_records.append(record)
 
         best_volume_set = max(completed_sets, key=lambda item: item.weight * item.reps)
         record = _create_record_if_higher(
@@ -229,6 +263,21 @@ def detect_personal_records(workout):
 
 
 def award_workout_xp(workout, personal_records):
+    # XP rules use server UTC, independent of the display timezone in a request.
+    with timezone.override(utc_timezone.utc):
+        return _award_workout_xp(workout, personal_records)
+
+
+def _award_workout_xp(workout, personal_records):
+    sets = WorkoutSet.objects.filter(workout_exercise__workout_session=workout)
+    if not sets.filter(is_completed=True, reps__gt=0).exists():
+        return []
+    workout_date = timezone.localdate(workout.completed_at)
+    if workout.user.xp_transactions.filter(
+        reason=XPTransaction.Reason.WORKOUT_COMPLETE,
+        workout_session__completed_at__date=workout_date,
+    ).exclude(workout_session=workout).count() >= 3:
+        return []
     awarded = []
     transaction, created = award_xp(
         workout.user,
@@ -240,12 +289,8 @@ def award_workout_xp(workout, personal_records):
     if created:
         awarded.append(transaction)
 
-    planned_sets = workout.exercises.filter(sets__is_extra=False).exists()
-    incomplete_planned = workout.exercises.filter(
-        sets__is_extra=False,
-        sets__is_completed=False,
-    ).exists()
-    if planned_sets and not incomplete_planned:
+    planned_sets = sets.filter(is_extra=False)
+    if planned_sets.exists() and not planned_sets.exclude(is_completed=True, reps__gt=0).exists():
         transaction, created = award_xp(
             workout.user,
             20,
@@ -268,12 +313,12 @@ def award_workout_xp(workout, personal_records):
             awarded.append(transaction)
 
     profile, _ = UserProfile.objects.get_or_create(user=workout.user)
-    workout_date = timezone.localdate(workout.completed_at)
     week_start = workout_date - timedelta(days=workout_date.weekday())
     week_end = week_start + timedelta(days=6)
-    weekly_count = WorkoutSession.objects.filter(
-        user=workout.user,
-        status=WorkoutSession.Status.COMPLETED,
+    qualifying = completed_workouts(workout.user).filter(
+        xp_transactions__reason=XPTransaction.Reason.WORKOUT_COMPLETE,
+    ).distinct()
+    weekly_count = qualifying.filter(
         completed_at__date__range=(week_start, week_end),
     ).count()
     iso_year, iso_week, _ = workout_date.isocalendar()
@@ -288,7 +333,7 @@ def award_workout_xp(workout, personal_records):
         if created:
             awarded.append(transaction)
 
-    if calculate_streak(workout.user)['current_streak'] >= 7:
+    if calculate_streak(workout.user, qualifying_sessions=qualifying)['current_streak'] >= 7:
         transaction, created = award_xp(
             workout.user,
             100,
@@ -313,16 +358,16 @@ def award_measurement_xp(measurement):
 
 
 def get_previous_performance(user, exercise_ids, exclude_session_id=None):
-    from workouts.models import WorkoutSet
-
     queryset = WorkoutSet.objects.filter(
         workout_exercise__workout_session__user=user,
         workout_exercise__workout_session__status=WorkoutSession.Status.COMPLETED,
         workout_exercise__exercise_id__in=exercise_ids,
         is_completed=True,
+        reps__gt=0,
     ).select_related('workout_exercise__workout_session').order_by(
         'workout_exercise__exercise_id',
         '-workout_exercise__workout_session__completed_at',
+        '-workout_exercise__workout_session_id',
         'set_number',
     )
     if exclude_session_id:

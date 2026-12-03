@@ -5,7 +5,7 @@ import { displayWeight } from '../utils/format.js'
 import { draftPayload, readSetDraft, storeSetDraft } from '../utils/workoutDraft.js'
 
 
-function WorkoutSetRow({ workoutSet, draftKey, unit, restSeconds, registerSave, onSave, onCompleted, onRequestRemove, disabled }) {
+function WorkoutSetRow({ workoutSet, draftKey, unit, loadLabel, restSeconds, registerSave, onSave, onCompleted, onRequestRemove, disabled }) {
   const [inputs, setInputs] = useState(() => readSetDraft(draftKey) || {
     weight: String(Number(displayWeight(workoutSet.weight, unit).toFixed(2))),
     reps: String(workoutSet.reps),
@@ -90,8 +90,8 @@ function WorkoutSetRow({ workoutSet, draftKey, unit, restSeconds, registerSave, 
     <div className={workoutSet.is_completed ? 'workout-set-row completed' : 'workout-set-row'}>
       <span className="set-number">{workoutSet.set_number}</span>
       <label>
-        <span>{unit.toUpperCase()}</span>
-        <input type="number" min="0" step="0.25" inputMode="decimal" value={inputs.weight} disabled={disabled} onChange={(event) => updateInput('weight', event.target.value)} onBlur={saveOnBlur} />
+        <span>{loadLabel || unit.toUpperCase()}</span>
+        <input type="number" min="0" step="0.01" inputMode="decimal" value={inputs.weight} disabled={disabled} onChange={(event) => updateInput('weight', event.target.value)} onBlur={saveOnBlur} />
       </label>
       <label>
         <span>Reps</span>
@@ -101,7 +101,7 @@ function WorkoutSetRow({ workoutSet, draftKey, unit, restSeconds, registerSave, 
         {workoutSet.is_completed ? <Check size={20} aria-label="Completed" /> : <Circle size={20} aria-label="Complete set" />}
       </button>
       {workoutSet.is_extra && !workoutSet.is_completed && <button className="set-remove-button" type="button" disabled={disabled} aria-label={`Remove set ${workoutSet.set_number}`} onClick={() => onRequestRemove(workoutSet)}><Trash2 size={18} /></button>}
-      <small className={status && !['Saving...', 'Saved'].includes(status) ? 'save-error' : ''} aria-live="polite">{status}</small>
+      {status && <small className={!['Saving...', 'Saved'].includes(status) ? 'save-error' : ''} aria-live="polite">{status}</small>}
     </div>
   )
 }

@@ -1,7 +1,11 @@
-import { useEffect } from 'react'
+import { useEffect, useId, useRef } from 'react'
+import { useDialogFocus } from '../utils/useDialogFocus.js'
 
 
 function ConfirmModal({ open, title, message, confirmLabel = 'Confirm', danger = false, busy = false, onConfirm, onCancel }) {
+  const titleId = useId()
+  const dialog = useRef(null)
+  useDialogFocus(open, dialog)
   useEffect(() => {
     if (!open) return undefined
 
@@ -29,12 +33,14 @@ function ConfirmModal({ open, title, message, confirmLabel = 'Confirm', danger =
       <section
         className="confirm-modal"
         role="dialog"
+        tabIndex={-1}
+        ref={dialog}
         aria-modal="true"
-        aria-labelledby="confirm-modal-title"
+        aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <p className="page-eyebrow">Please confirm</p>
-        <h2 id="confirm-modal-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <p>{message}</p>
         <div className="modal-actions">
           <button className="button button-secondary" type="button" onClick={onCancel} disabled={busy}>

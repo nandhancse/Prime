@@ -253,6 +253,8 @@ function WorkoutSession({ sessionId }) {
 
           <div className="workout-exercise-stack">
             {workout.exercises.map((exercise, index) => {
+              const loadLabel = exercise.load_type === 'assisted' ? 'Assist (' + unit + ')'
+                : exercise.load_type === 'bodyweight' ? 'Added (' + unit + ')' : unit.toUpperCase()
               return (
                 <section className="workout-exercise-card" key={exercise.id}>
                   <div className="workout-exercise-heading">
@@ -263,10 +265,10 @@ function WorkoutSession({ sessionId }) {
                       {exercise.notes && <details className="exercise-info"><summary>Notes</summary><p>{exercise.notes}</p></details>}
                     </div>
                   </div>
-                  <div className="set-table-heading"><span>Set</span><span>{unit.toUpperCase()}</span><span>Reps</span><span>Done</span><span /></div>
+                  <div className="set-table-heading"><span>Set</span><span>{loadLabel}</span><span>Reps</span><span>Done</span><span /></div>
                   <div className="workout-sets">
                     {exercise.sets.map((workoutSet) => (
-                      <WorkoutSetRow key={workoutSet.id} workoutSet={workoutSet} draftKey={draftKey(workoutSet.id)} unit={unit} restSeconds={exercise.rest_seconds} registerSave={registerSave} onSave={saveSet} onCompleted={startRest} onRequestRemove={setRemoveTarget} disabled={busy} />
+                      <WorkoutSetRow key={workoutSet.id} workoutSet={workoutSet} draftKey={draftKey(workoutSet.id)} unit={unit} loadLabel={loadLabel} restSeconds={exercise.rest_seconds} registerSave={registerSave} onSave={saveSet} onCompleted={startRest} onRequestRemove={setRemoveTarget} disabled={busy} />
                     ))}
                   </div>
                   <button className="add-set-button" type="button" disabled={busy} onClick={() => handleAddSet(exercise.id)}>+ Add Set</button>

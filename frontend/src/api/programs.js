@@ -1,8 +1,8 @@
 import api from './axios.js'
 
 
-export async function getPrograms() {
-  const response = await api.get('programs/')
+export async function getPrograms(signal) {
+  const response = await api.get('programs/', { signal })
   return response.data
 }
 

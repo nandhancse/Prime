@@ -4,7 +4,7 @@ import { updateProfile } from '../api/profile.js'
 import PageHeader from '../components/PageHeader.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { displayWeight, storedWeight } from '../utils/format.js'
-import { splitOptions } from '../utils/profile.js'
+import { editableWeight, hasBodyWeightGoal, profileWeight, splitOptions } from '../utils/profile.js'
 
 
 function ProfilePage() {
@@ -14,6 +14,7 @@ function ProfilePage() {
     display_name: user.display_name || '',
     height_cm: user.height_cm || '',
     current_weight_kg: user.current_weight_kg == null ? '' : displayWeight(user.current_weight_kg, unit).toFixed(2),
+    target_weight_kg: editableWeight(user.target_weight_kg, unit),
     primary_fitness_goal: user.primary_fitness_goal || 'general_fitness',
     training_experience: user.training_experience || 'beginner',
     weekly_workout_target: user.weekly_workout_target || 3,
@@ -40,6 +41,7 @@ function ProfilePage() {
         ...form,
         height_cm: form.height_cm || null,
         current_weight_kg: form.current_weight_kg === '' ? null : storedWeight(form.current_weight_kg, unit).toFixed(2),
+        target_weight_kg: profileWeight(form.target_weight_kg, unit),
       })
       updateUser(profile)
       setSaved(true)
@@ -63,6 +65,11 @@ function ProfilePage() {
           <label><span>Weight ({unit})</span><input name="current_weight_kg" type="number" min={displayWeight(20, unit).toFixed(2)} max={displayWeight(500, unit).toFixed(2)} step="0.01" value={form.current_weight_kg} onChange={change} />{errors.current_weight_kg && <small className="field-error">{errors.current_weight_kg}</small>}</label>
         </div>
         <label><span>Goal</span><select name="primary_fitness_goal" value={form.primary_fitness_goal} onChange={change}><option value="muscle_gain">Muscle gain</option><option value="strength">Strength</option><option value="fat_loss">Fat loss</option><option value="general_fitness">General fitness</option></select></label>
+        {hasBodyWeightGoal(form.primary_fitness_goal) && <label>
+          <span>Target weight ({unit}, optional)</span>
+          <input name="target_weight_kg" type="number" inputMode="decimal" min={displayWeight(20, unit).toFixed(2)} max={displayWeight(500, unit).toFixed(2)} step="0.01" value={form.target_weight_kg} onChange={change} />
+          {errors.target_weight_kg && <small className="field-error">{errors.target_weight_kg}</small>}
+        </label>}
         <label><span>Experience</span><select name="training_experience" value={form.training_experience} onChange={change}><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></label>
         <label>
           <span>Current split</span>

@@ -1,8 +1,23 @@
 import api from './axios.js'
 
 
-export async function getMeasurements(params = {}) {
-  const response = await api.get('progress/measurements/', { params })
+export async function getMeasurements(params = {}, signal) {
+  const response = await api.get('progress/measurements/', { params, signal })
+  return response.data
+}
+
+export async function getBodyProgress(signal) {
+  const response = await api.get('progress/body/', { signal })
+  return response.data
+}
+
+export async function getTrainingProgress(params, signal) {
+  const response = await api.get('progress/training/', { params, signal })
+  return response.data
+}
+
+export async function getLeaderboard(period, signal) {
+  const response = await api.get('leaderboard/', { params: { period }, signal })
   return response.data
 }
 

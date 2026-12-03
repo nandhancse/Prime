@@ -6,14 +6,10 @@ import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import PageHeader from '../components/PageHeader.jsx'
 import { useAuth } from '../context/useAuth.js'
-import { formatDate, formatWeight } from '../utils/format.js'
+import { formatDate } from '../utils/format.js'
+import { recordTitle, recordValue } from '../utils/progress.js'
 
 
-function recordValue(record, unit) {
-  if (record.record_type === 'weight_reps') return `${record.repetitions} reps at ${formatWeight(record.weight, unit)}`
-  if (record.record_type === 'heaviest_weight' || record.record_type === 'estimated_1rm') return formatWeight(record.record_value, unit)
-  return formatWeight(record.record_value, unit)
-}
 
 function RecordsPage() {
   const { user } = useAuth()
@@ -55,14 +51,14 @@ function RecordsPage() {
       <label className="standalone-search"><span>Search</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Exercise" /></label>
       <ErrorMessage message={error} onRetry={reload} />
       {loading ? <LoadingSpinner label="Loading records..." /> : error ? null : grouped.length === 0 ? (
-        <EmptyState title={search.trim() ? 'No records match your search.' : 'No records yet.'} message={search.trim() ? '' : 'Finish a weighted workout to set one.'} />
+        <EmptyState title={search.trim() ? 'No records match your search.' : 'No records yet.'} message={search.trim() ? '' : 'Finish working sets to start earning records.'} />
       ) : (
         <section className="record-list">
           {grouped.map(([exerciseName, items]) => (
             <article key={exerciseName}>
               <h2>{exerciseName}</h2>
               {items.map((record) => (
-                <div key={record.id}><span>{record.record_type_display}</span><strong>{recordValue(record, user.preferred_weight_unit || 'kg')}</strong><small>{formatDate(record.achieved_at)}</small></div>
+                <div key={record.id}><span>{recordTitle(record)}</span><strong>{recordValue(record, user.preferred_weight_unit || 'kg')}</strong><small>{formatDate(record.achieved_at)}</small></div>
               ))}
             </article>
           ))}

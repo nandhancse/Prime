@@ -8,6 +8,7 @@ import DevStatusPage from './pages/DevStatusPage.jsx'
 import ExercisesPage from './pages/ExercisesPage.jsx'
 import HistoryPage from './pages/HistoryPage.jsx'
 import LandingPage from './pages/LandingPage.jsx'
+import LeaderboardPage from './pages/LeaderboardPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import ProgramBuilderPage from './pages/ProgramBuilderPage.jsx'
 import ProgramDetailPage from './pages/ProgramDetailPage.jsx'
@@ -46,6 +47,7 @@ function App() {
           <Route path="/history/:sessionId" element={<WorkoutDetailPage />} />
           <Route path="/progress" element={<Suspense fallback={<div className="route-loading" role="status">Loading progress...</div>}><ProgressPage /></Suspense>} />
           <Route path="/records" element={<RecordsPage />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/more" element={<MorePage />} />

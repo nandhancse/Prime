@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createExercise,
   deleteExercise,
@@ -13,6 +13,7 @@ import EmptyState from '../components/EmptyState.jsx'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import PageHeader from '../components/PageHeader.jsx'
+import { useDialogFocus } from '../utils/useDialogFocus.js'
 
 
 const emptyForm = {
@@ -20,6 +21,7 @@ const emptyForm = {
   primary_muscle_id: '',
   secondary_muscle_ids: [],
   equipment_id: '',
+  load_type: '',
   instructions: '',
 }
 
@@ -37,8 +39,10 @@ function ExercisesPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editingExercise, setEditingExercise] = useState(null)
   const [formData, setFormData] = useState(emptyForm)
+  const dialog = useRef(null)
   const [formErrors, setFormErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
+  useDialogFocus(formOpen, dialog)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [message, setMessage] = useState('')
 
@@ -119,6 +123,7 @@ function ExercisesPage() {
       primary_muscle_id: String(exercise.primary_muscle.id),
       secondary_muscle_ids: exercise.secondary_muscles.map((muscle) => muscle.id),
       equipment_id: String(exercise.equipment.id),
+      load_type: exercise.load_type || 'weighted',
       instructions: exercise.instructions,
     })
     setFormErrors({})
@@ -154,11 +159,13 @@ function ExercisesPage() {
     setSubmitting(true)
     setFormErrors({})
     try {
+      const { load_type, ...fields } = formData
+      const payload = load_type ? { ...fields, load_type } : fields
       if (editingExercise) {
-        await updateExercise(editingExercise.id, formData)
+        await updateExercise(editingExercise.id, payload)
         setMessage('Custom exercise updated.')
       } else {
-        await createExercise(formData)
+        await createExercise(payload)
         setMessage('Custom exercise created.')
       }
       setFormOpen(false)
@@ -266,7 +273,7 @@ function ExercisesPage() {
 
       {formOpen && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => !submitting && setFormOpen(false)}>
-          <section className="form-modal" role="dialog" aria-modal="true" aria-labelledby="exercise-form-title" onMouseDown={(event) => event.stopPropagation()}>
+          <section className="form-modal" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="exercise-form-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-heading">
               <div>
                 <p className="page-eyebrow">Custom movement</p>
@@ -299,6 +306,16 @@ function ExercisesPage() {
                   {formErrors.equipment_id && <small className="field-error">{formErrors.equipment_id}</small>}
                 </label>
               </div>
+              <label>
+                <span>How do you log this exercise?</span>
+                <select name="load_type" value={formData.load_type} onChange={updateForm}>
+                  {!editingExercise && <option value="">Use equipment default</option>}
+                  <option value="weighted">Weighted</option>
+                  <option value="bodyweight">Bodyweight or added weight</option>
+                  <option value="assisted">Assisted (less assistance is harder)</option>
+                </select>
+                {formErrors.load_type && <small className="field-error">{formErrors.load_type}</small>}
+              </label>
               <fieldset className="checkbox-fieldset">
                 <legend>Secondary muscles</legend>
                 <div>

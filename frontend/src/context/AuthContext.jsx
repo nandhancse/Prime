@@ -100,10 +100,11 @@ export function AuthProvider({ children }) {
     const requestVersion = ++version.current
     const response = await authenticate()
     if (version.current !== requestVersion) throw new Error('The sign-in attempt changed.')
+    setLoading(true)
     localStorage.setItem(ACCESS_TOKEN_KEY, response.access)
     localStorage.setItem(REFRESH_TOKEN_KEY, response.refresh)
     try {
-      const profile = response.profile || await getProfile()
+      const profile = await getProfile()
       if (version.current !== requestVersion) throw new Error('The sign-in attempt changed.')
       setUser(profile)
       setSessionError('')

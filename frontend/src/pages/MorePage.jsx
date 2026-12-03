@@ -5,6 +5,7 @@ import {
   LogOut,
   Medal,
   Settings,
+  Trophy,
   UserRound,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -16,6 +17,7 @@ const links = [
   { to: '/exercises', label: 'Exercises', icon: BookOpen },
   { to: '/history', label: 'History', icon: History },
   { to: '/records', label: 'Records', icon: Medal },
+  { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
   { to: '/profile', label: 'Profile', icon: UserRound },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]

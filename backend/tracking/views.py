@@ -1,5 +1,6 @@
 from collections import Counter
-from datetime import timedelta
+from calendar import monthrange
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
@@ -19,7 +20,7 @@ from programs.serializers import WorkoutProgramSerializer
 from workouts.models import WorkoutSession
 from workouts.serializers import WorkoutSessionSerializer
 
-from .models import BodyMeasurement, PersonalRecord
+from .models import BodyMeasurement, PersonalRecord, SkippedWorkout
 from .leaderboard import PERIODS, leaderboard
 from .progression import TRAINING_RANGES, body_progress, training_progress
 from .serializers import (
@@ -28,6 +29,52 @@ from .serializers import (
     XPTransactionSerializer,
 )
 from .services import award_measurement_xp, calculate_streak, get_xp_summary
+from .workout_calendar import active_schedule, calendar_days, scheduled_days
+
+
+class WorkoutCalendarView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        today = timezone.localdate()
+        month = request.query_params.get('month', today.isoformat()[:7])
+        try:
+            start = date.fromisoformat(f'{month}-01')
+            if not 1900 <= start.year <= 9998:
+                raise ValueError
+        except ValueError as error:
+            raise ValidationError({'month': 'Choose a month in YYYY-MM format.'}) from error
+        end = start.replace(day=monthrange(start.year, start.month)[1])
+        schedule = active_schedule(request.user)
+        days = calendar_days(request.user, start, end, schedule)
+        today_entry = days[today.day - 1] if start <= today <= end else calendar_days(request.user, today, today, schedule)[0]
+        return Response({'today': today_entry, 'schedule': schedule, 'days': days})
+
+
+class SkipTodayView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        user = request.user
+        user.__class__.objects.select_for_update(no_key=True).get(pk=user.pk)
+        today = timezone.localdate()
+        entry = calendar_days(user, today, today, active_schedule(user))[0]
+        if entry['plan_status'] == 'skipped':
+            return Response(entry)
+        if entry['plan_status'] != 'scheduled':
+            raise ValidationError('There is no unfinished scheduled workout to skip today.')
+        if WorkoutSession.objects.filter(user=user, status=WorkoutSession.Status.IN_PROGRESS).exists():
+            raise ValidationError('Finish or cancel the workout in progress first.')
+        SkippedWorkout.objects.update_or_create(user=user, date=today, defaults={'workout_name': entry['name']})
+        return Response({**entry, 'status': 'completed' if entry['workouts'] else 'skipped', 'plan_status': 'skipped'})
+
+    @transaction.atomic
+    def delete(self, request):
+        user = request.user
+        user.__class__.objects.select_for_update(no_key=True).get(pk=user.pk)
+        SkippedWorkout.objects.filter(user=user, date=timezone.localdate()).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PersonalRecordViewSet(viewsets.ReadOnlyModelViewSet):
@@ -227,8 +274,10 @@ class DashboardAnalyticsView(APIView):
             'workout_session',
         )[:5]
         xp = get_xp_summary(user)
+        today_workout = calendar_days(user, today, today, scheduled_days(active_program))[0]
 
         return Response({
+            'today_workout': today_workout,
             'user_summary': {
                 'display_name': profile.display_name or user.username,
                 'weekly_workout_target': profile.weekly_workout_target,

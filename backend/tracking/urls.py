@@ -7,8 +7,10 @@ from .views import (
     DashboardAnalyticsView,
     LeaderboardView,
     PersonalRecordViewSet,
+    SkipTodayView,
     StreakSummaryView,
     TrainingProgressView,
+    WorkoutCalendarView,
     XPSummaryView,
 )
 
@@ -27,6 +29,8 @@ urlpatterns = [
     path('analytics/streak/', StreakSummaryView.as_view(), name='streak-summary'),
     path('progress/training/', TrainingProgressView.as_view(), name='training-progress'),
     path('progress/body/', BodyProgressView.as_view(), name='body-progress'),
+    path('progress/calendar/', WorkoutCalendarView.as_view(), name='workout-calendar'),
+    path('progress/calendar/skip-today/', SkipTodayView.as_view(), name='skip-today'),
     path('leaderboard/', LeaderboardView.as_view(), name='leaderboard'),
     path('', include(router.urls)),
 ]

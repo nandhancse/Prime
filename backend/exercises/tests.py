@@ -8,6 +8,7 @@ from rest_framework.test import APITestCase
 
 from .models import Equipment, Exercise, MuscleGroup
 from .starter_library_v1 import EQUIPMENT, EXERCISES, MUSCLE_GROUPS
+from .training_library_v2 import EXERCISES as TRAINING_EXERCISES
 
 
 User = get_user_model()
@@ -100,9 +101,17 @@ class ExerciseApiTests(APITestCase):
         call_command('seed_exercises', stdout=StringIO())
         self.assertEqual(MuscleGroup.objects.count(), len(MUSCLE_GROUPS))
         self.assertEqual(Equipment.objects.count(), len(EQUIPMENT))
-        self.assertEqual(Exercise.objects.count(), len(EXERCISES))
+        self.assertEqual(Exercise.objects.count(), len(EXERCISES) + len(TRAINING_EXERCISES))
         self.assertEqual(Exercise.objects.get(name=exercise.name).id, exercise.id)
         self.assertEqual(list(exercise.secondary_muscles.values_list('name', flat=True)), ['Triceps'])
+
+    def test_new_library_aliases_preserve_bodyweight_and_assistance(self):
+        response = self.client.get(reverse('exercise-list'), {'search': 'hyperextension'})
+        self.assertEqual([(item['name'], item['load_type']) for item in response.data],
+                         [('45 Degree Back Extension', 'bodyweight')])
+        response = self.client.get(reverse('exercise-list'), {'search': 'baysian curl'})
+        self.assertEqual([item['name'] for item in response.data], ['Bayesian Cable Curl'])
+        self.assertEqual(Exercise.objects.get(name='Assisted Pull-Up').load_type, 'assisted')
 
     def test_foreign_custom_exercise_is_hidden_from_detail_and_delete(self):
         url = reverse('exercise-detail', args=[self.other_custom_exercise.id])

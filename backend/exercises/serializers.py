@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from .models import Equipment, Exercise, MuscleGroup
+from .training_library_v2 import ALIASES
 
 
 class MuscleGroupSerializer(serializers.ModelSerializer):
@@ -16,6 +17,7 @@ class EquipmentSerializer(serializers.ModelSerializer):
 
 
 class ExerciseSerializer(serializers.ModelSerializer):
+    search_aliases = serializers.SerializerMethodField()
     primary_muscle = MuscleGroupSerializer(read_only=True)
     primary_muscle_id = serializers.PrimaryKeyRelatedField(
         queryset=MuscleGroup.objects.all(),
@@ -52,10 +54,14 @@ class ExerciseSerializer(serializers.ModelSerializer):
             'instructions',
             'load_type',
             'is_custom',
+            'search_aliases',
             'created_at',
             'updated_at',
         ]
         read_only_fields = ['slug', 'is_custom', 'created_at', 'updated_at']
+
+    def get_search_aliases(self, exercise):
+        return ALIASES.get(exercise.name, [])
 
     def validate_name(self, value):
         name = value.strip()

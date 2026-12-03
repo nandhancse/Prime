@@ -7,6 +7,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from tracking.workout_calendar import record_schedule
+
 from .models import ProgramDay, ProgramExercise, WorkoutProgram
 from .serializers import (
     ProgramDaySerializer,
@@ -22,17 +24,23 @@ class ProgramWriteLock:
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         self.lock_owner()
-        return super().create(request, *args, **kwargs)
+        response = super().create(request, *args, **kwargs)
+        record_schedule(request.user)
+        return response
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
         self.lock_owner()
-        return super().update(request, *args, **kwargs)
+        response = super().update(request, *args, **kwargs)
+        record_schedule(request.user)
+        return response
 
     @transaction.atomic
     def destroy(self, request, *args, **kwargs):
         self.lock_owner()
-        return super().destroy(request, *args, **kwargs)
+        response = super().destroy(request, *args, **kwargs)
+        record_schedule(request.user)
+        return response
 
 
 def ordered_fields(siblings, serializer, **unique_fields):
@@ -72,6 +80,7 @@ class WorkoutProgramViewSet(ProgramWriteLock, viewsets.ModelViewSet):
         self.lock_owner()
         program = self.get_object()
         program.activate()
+        record_schedule(request.user)
         return Response(self.get_serializer(program).data)
 
 

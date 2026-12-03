@@ -5,6 +5,24 @@ from django.db import models
 from exercises.models import Exercise
 
 
+class WorkoutSchedule(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    effective_date = models.DateField()
+    days = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'effective_date'], name='unique_schedule_date')]
+
+
+class SkippedWorkout(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    date = models.DateField()
+    workout_name = models.CharField(max_length=140)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'date'], name='unique_skipped_workout_date')]
+
+
 class PersonalRecord(models.Model):
     class RecordType(models.TextChoices):
         HEAVIEST_WEIGHT = 'heaviest_weight', 'Heaviest weight'

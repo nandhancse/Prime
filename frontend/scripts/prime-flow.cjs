@@ -16,7 +16,7 @@ const log = (text) => process.stdout.write('PASS ' + text + '\n')
 const exact = { exact: true }
 const button = (name) => page.getByRole('button', { name, ...exact })
 const click = (name) => button(name).click()
-const visit = (route) => page.goto(base + route)
+const visit = (route) => page.goto(base + route, { waitUntil: 'domcontentloaded' })
 const expectText = (text) => page.getByText(text, exact).first().waitFor()
 const expectPath = (route) => page.waitForURL(new RegExp(route + '$'))
 const continued = () => click('Continue')
@@ -450,8 +450,8 @@ main().catch(async (error) => {
   console.error(error)
   if (page && !page.isClosed()) {
     console.error('Failed at', new URL(page.url()).pathname)
-    console.error(await page.getByRole('alert').allTextContents())
-    await capture('failed-flow')
+    console.error(await page.getByRole('alert').allTextContents().catch(() => []))
+    await capture('failed-flow').catch(() => {})
   }
   process.exitCode = 1
 }).finally(async () => {

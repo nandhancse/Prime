@@ -1,4 +1,5 @@
 import api from './axios.js'
+import { notifyScheduleChanged } from '../utils/reminderSettings.js'
 
 
 export async function getMeasurements(params = {}, signal) {
@@ -8,6 +9,19 @@ export async function getMeasurements(params = {}, signal) {
 
 export async function getBodyProgress(signal) {
   const response = await api.get('progress/body/', { signal })
+  return response.data
+}
+
+export async function getWorkoutCalendar(month, signal) {
+  const response = await api.get('progress/calendar/', { params: { month }, signal })
+  return response.data
+}
+
+export async function changeTodaySkip(skip) {
+  const response = skip
+    ? await api.post('progress/calendar/skip-today/')
+    : await api.delete('progress/calendar/skip-today/')
+  notifyScheduleChanged()
   return response.data
 }
 

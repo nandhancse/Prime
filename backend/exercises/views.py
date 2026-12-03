@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from .models import Equipment, Exercise, MuscleGroup
 from .serializers import EquipmentSerializer, ExerciseSerializer, MuscleGroupSerializer
+from .training_library_v2 import ALIASES
 
 
 class MuscleGroupViewSet(viewsets.ReadOnlyModelViewSet):
@@ -37,7 +38,8 @@ class ExerciseViewSet(viewsets.ModelViewSet):
         custom = self.request.query_params.get('custom', '').strip().lower()
 
         if search:
-            queryset = queryset.filter(name__icontains=search)
+            aliases = [name for name, terms in ALIASES.items() if any(search.casefold() in term for term in terms)]
+            queryset = queryset.filter(Q(name__icontains=search) | Q(name__in=aliases))
         if primary_muscle:
             queryset = queryset.filter(
                 Q(primary_muscle_id=primary_muscle)

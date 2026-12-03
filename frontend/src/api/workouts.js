@@ -1,4 +1,5 @@
 import api from './axios.js'
+import { notifyScheduleChanged } from '../utils/reminderSettings.js'
 
 
 export async function getWorkoutHistory(params = {}) {
@@ -39,6 +40,7 @@ export async function removeWorkoutSet(id) {
 
 export async function completeWorkout(id, data = {}) {
   const response = await api.post(`workouts/${id}/complete/`, data)
+  notifyScheduleChanged()
   return response.data
 }
 

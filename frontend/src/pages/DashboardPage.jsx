@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getDashboardAnalytics } from '../api/analytics.js'
 import { getApiMessage } from '../api/errors.js'
+import { changeTodaySkip } from '../api/progress.js'
 import { startWorkout } from '../api/workouts.js'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
@@ -17,6 +18,7 @@ function DashboardPage() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
+  const [changingSkip, setChangingSkip] = useState(false)
   const pendingStart = useRef(false)
   const [error, setError] = useState('')
   const navigate = useNavigate()
@@ -31,7 +33,14 @@ function DashboardPage() {
     }
   }, [])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === 'visible') load()
+    }
+    load()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [load])
 
   function reload() {
     setLoading(true)
@@ -39,9 +48,33 @@ function DashboardPage() {
     load()
   }
 
+  const days = data?.active_program?.days || []
+  const today = data?.today_workout
+  const todayStatus = today?.plan_status
+  const todayInactive = ['completed', 'skipped'].includes(todayStatus)
   const nextDay = nextWorkoutDay(
-    data?.active_program?.days || [], data?.last_completed_program_day_id, data?.user_summary?.last_workout_date,
+    todayInactive ? days.filter((day) => day.id !== today?.plan?.id) : days,
+    data?.last_completed_program_day_id, data?.user_summary?.last_workout_date,
   )
+  const flexible = days.some((day) => day.day_of_week === 'flexible' && !day.is_rest_day && day.exercises.length)
+  const todayId = todayStatus === 'scheduled' ? today.plan.id : flexible ? nextDay?.id : null
+  const showSummary = !data?.active_workout && data?.active_program && (!todayId || todayInactive)
+  const rest = todayStatus === 'rest' || (todayStatus === 'unplanned' && !flexible)
+
+  async function skip(skipWorkout) {
+    if (changingSkip || pendingStart.current) return
+    setChangingSkip(true)
+    setError('')
+    try {
+      const updated = await changeTodaySkip(skipWorkout)
+      if (skipWorkout) setData((current) => ({ ...current, today_workout: updated }))
+      await load()
+    } catch (failure) {
+      setError(getApiMessage(failure, 'Today’s workout could not be updated.'))
+    } finally {
+      setChangingSkip(false)
+    }
+  }
 
   async function start() {
     if (pendingStart.current) return
@@ -49,7 +82,7 @@ function DashboardPage() {
       navigate(`/workout/${data.active_workout.id}`)
       return
     }
-    if (!nextDay) {
+    if (!todayId) {
       navigate(data?.has_programs ? '/programs' : '/programs/new')
       return
     }
@@ -57,7 +90,7 @@ function DashboardPage() {
     setStarting(true)
     setError('')
     try {
-      const workout = await startWorkout(nextDay.id)
+      const workout = await startWorkout(todayId)
       navigate(`/workout/${workout.id}`)
     } catch (requestError) {
       setError(getApiMessage(requestError, 'Workout could not be started.'))
@@ -90,13 +123,22 @@ function DashboardPage() {
       <ErrorMessage message={error} onRetry={reload} />
 
       {data && <>
-        <button className="home-primary-action" type="button" onClick={start} disabled={starting}>
+        {showSummary ? <section className="home-program-card today-summary">
+          <div>
+            <span>Today</span>
+            <h2>{todayStatus === 'completed' ? 'Workout complete' : todayStatus === 'skipped' ? 'Workout skipped' : rest ? 'Rest day' : 'No workout scheduled'}</h2>
+            <p>{todayInactive ? today?.name : nextDay ? 'Next · ' + nextDay.name : ''}</p>
+          </div>
+          {todayStatus === 'skipped'
+            ? <button className="button button-secondary button-small" disabled={changingSkip} type="button" onClick={() => skip(false)}>Undo skip</button>
+            : <Link className="button button-secondary button-small" to="/progress?view=calendar">Calendar</Link>}
+        </section> : <button className="home-primary-action" type="button" onClick={start} disabled={starting || changingSkip}>
           <span>
             {data?.active_workout
               ? 'Workout in progress'
               : needsProgramSetup
                 ? 'First-time setup'
-                : nextDay?.name || 'Choose your next session'}
+                : today?.plan?.name || nextDay?.name || 'Choose your next session'}
           </span>
           <strong>
             {starting
@@ -105,9 +147,13 @@ function DashboardPage() {
                 ? 'Resume workout'
                 : needsProgramSetup
                   ? data.has_programs ? 'Choose a program' : 'Create program'
-                  : nextDay ? 'Start workout' : 'View your program'}
+                  : todayStatus === 'scheduled' ? 'Start today’s workout' : todayId ? 'Start workout' : 'View your program'}
           </strong>
-        </button>
+        </button>}
+        {!data.active_workout && todayStatus === 'scheduled' && <div className="today-actions">
+          <Link to="/progress?view=calendar">Workout calendar</Link>
+          <button className="text-button" type="button" disabled={changingSkip || starting} onClick={() => skip(true)}>Skip today’s workout</button>
+        </div>}
 
         {data.active_program && (
           <section className="home-program-card">

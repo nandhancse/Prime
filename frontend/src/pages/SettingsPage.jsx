@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { getApiMessage } from '../api/errors.js'
 import { updateProfile } from '../api/profile.js'
 import PageHeader from '../components/PageHeader.jsx'
+import ReminderSettings from '../components/ReminderSettings.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 
@@ -55,6 +56,7 @@ function SettingsPage() {
         </section>
         <button className="button button-primary" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save settings'}</button>
       </form>
+      <ReminderSettings key={user.username} account={user.username} />
       <section className="settings-account"><h2>Account</h2><button className="button button-secondary" type="button" onClick={logout}>Logout</button></section>
     </main>
   )

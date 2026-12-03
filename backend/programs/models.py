@@ -120,6 +120,7 @@ class ProgramExercise(models.Model):
         validators=[MinValueValidator(0)],
     )
     rest_seconds = models.PositiveIntegerField(default=90)
+    slot_key = models.SlugField(max_length=40, blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

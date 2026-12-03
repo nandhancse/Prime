@@ -71,6 +71,7 @@ class ProgramExerciseSerializer(serializers.ModelSerializer):
             'target_reps_max',
             'target_weight',
             'rest_seconds',
+            'slot_key',
             'notes',
             'created_at',
             'updated_at',

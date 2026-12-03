@@ -35,6 +35,8 @@ class WorkoutSession(models.Model):
     )
     name = models.CharField(max_length=120)
     program_name = models.CharField(max_length=120, blank=True)
+    program_key = models.PositiveBigIntegerField(null=True, blank=True, editable=False)
+    day_key = models.PositiveBigIntegerField(null=True, blank=True, editable=False)
     status = models.CharField(
         max_length=16,
         choices=Status.choices,
@@ -57,6 +59,12 @@ class WorkoutSession(models.Model):
             ),
         ]
 
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            self.program_key = self.program_id
+            self.day_key = self.program_day_id
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f'{self.user.username} - {self.name}'
 
@@ -75,6 +83,8 @@ class WorkoutExercise(models.Model):
         related_name='workout_uses',
     )
     exercise_name = models.CharField(max_length=140)
+    exercise_key = models.PositiveBigIntegerField(null=True, blank=True, editable=False)
+    load_type = models.CharField(max_length=12, choices=Exercise.LoadType.choices, blank=True)
     primary_muscle_name = models.CharField(max_length=80, blank=True)
     order = models.PositiveSmallIntegerField(default=0)
     planned_weight = models.DecimalField(
@@ -104,6 +114,12 @@ class WorkoutExercise(models.Model):
                 name='unique_workout_exercise_order',
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.exercise_id:
+            self.exercise_key = self.exercise_id
+            self.load_type = self.exercise.load_type
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.workout_session.name} - {self.exercise_name}'

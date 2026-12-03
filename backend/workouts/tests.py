@@ -6,6 +6,7 @@ from rest_framework.test import APITestCase
 
 from exercises.models import Equipment, Exercise, MuscleGroup
 from programs.models import ProgramDay, ProgramExercise, WorkoutProgram
+from tracking.models import XPTransaction
 from .models import WorkoutExercise, WorkoutSession, WorkoutSet
 
 
@@ -135,7 +136,16 @@ class WorkoutApiTests(APITestCase):
     def test_completion_is_idempotent_and_cancelled_workout_is_excluded_from_history(self):
         completed_start = self.start_workout()
         completed_id = completed_start.data['id']
+        completed_set_id = completed_start.data['exercises'][0]['sets'][0]['id']
+        saved = self.client.patch(
+            reverse('workout-set-detail', args=[completed_set_id]),
+            {'reps': 8, 'is_completed': True},
+            format='json',
+        )
+        self.assertEqual(saved.status_code, status.HTTP_200_OK)
         first_complete = self.client.post(reverse('workout-complete', args=[completed_id]))
+        ledger = WorkoutSession.objects.get(id=completed_id).xp_transactions
+        first_rewards = set(ledger.values_list('pk', flat=True))
         repeated_complete = self.client.post(reverse('workout-complete', args=[completed_id]))
 
         cancelled_start = self.start_workout()
@@ -146,7 +156,8 @@ class WorkoutApiTests(APITestCase):
         self.assertEqual(first_complete.status_code, status.HTTP_200_OK)
         self.assertEqual(repeated_complete.status_code, status.HTTP_200_OK)
         self.assertEqual(repeated_complete.data['completion_summary'], first_complete.data['completion_summary'])
-        self.assertEqual(WorkoutSession.objects.get(id=completed_id).xp_transactions.count(), 1)
+        self.assertEqual(set(ledger.values_list('pk', flat=True)), first_rewards)
+        self.assertEqual(ledger.filter(reason=XPTransaction.Reason.WORKOUT_COMPLETE).count(), 1)
         self.assertEqual(cancel_response.status_code, status.HTTP_200_OK)
         self.assertEqual([item['id'] for item in history.data], [completed_id])
 
@@ -165,6 +176,17 @@ class WorkoutApiTests(APITestCase):
         response = self.client.post(reverse('workout-complete', args=[workout_id]), {'notes': None}, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(WorkoutSession.objects.get(id=workout_id).status, WorkoutSession.Status.IN_PROGRESS)
+
+    def test_marking_a_set_complete_requires_positive_reps(self):
+        entry = self.start_workout().data['exercises'][0]['sets'][0]
+        result = self.client.patch(
+            reverse('workout-set-detail', args=[entry['id']]),
+            {'reps': 0, 'is_completed': True},
+            format='json',
+        )
+        self.assertEqual(result.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('reps', result.data)
+        self.assertFalse(WorkoutSet.objects.get(pk=entry['id']).is_completed)
 
     def test_only_incomplete_extra_sets_can_be_deleted(self):
         response = self.start_workout()

@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from exercises.models import Exercise
 from .models import WorkoutExercise, WorkoutSession, WorkoutSet
 
 
@@ -36,6 +37,10 @@ class WorkoutSetSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 'Sets can only be edited while the workout is in progress.'
             )
+        completed = attrs.get('is_completed', getattr(self.instance, 'is_completed', False))
+        reps = attrs.get('reps', getattr(self.instance, 'reps', 0))
+        if completed and not reps:
+            raise serializers.ValidationError({'reps': 'Log at least one repetition before completing this set.'})
         return attrs
 
 
@@ -50,6 +55,7 @@ class WorkoutExerciseSerializer(serializers.ModelSerializer):
             'id',
             'exercise',
             'exercise_name',
+            'load_type',
             'primary_muscle_name',
             'order',
             'planned_weight',
@@ -125,7 +131,7 @@ class WorkoutSessionSerializer(serializers.ModelSerializer):
             1
             for exercise in obj.exercises.all()
             for workout_set in exercise.sets.all()
-            if workout_set.is_completed
+            if workout_set.is_completed and workout_set.reps > 0
         )
 
     def get_total_volume(self, obj):
@@ -133,6 +139,7 @@ class WorkoutSessionSerializer(serializers.ModelSerializer):
             (
                 workout_set.weight * workout_set.reps
                 for exercise in obj.exercises.all()
+                if exercise.load_type not in {Exercise.LoadType.BODYWEIGHT, Exercise.LoadType.ASSISTED}
                 for workout_set in exercise.sets.all()
                 if workout_set.is_completed
             ),

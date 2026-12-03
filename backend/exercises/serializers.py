@@ -50,6 +50,7 @@ class ExerciseSerializer(serializers.ModelSerializer):
             'equipment',
             'equipment_id',
             'instructions',
+            'load_type',
             'is_custom',
             'created_at',
             'updated_at',
@@ -78,6 +79,8 @@ class ExerciseSerializer(serializers.ModelSerializer):
         return name
 
     def validate(self, attrs):
+        if self.instance is None and 'load_type' not in attrs and getattr(attrs.get('equipment'), 'slug', None) == 'bodyweight':
+            attrs['load_type'] = Exercise.LoadType.BODYWEIGHT
         primary = attrs.get('primary_muscle', getattr(self.instance, 'primary_muscle', None))
         secondary = attrs.get('secondary_muscles')
         if secondary is None and self.instance and 'primary_muscle' in attrs:

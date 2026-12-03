@@ -122,6 +122,7 @@ class WorkoutSessionViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['post'])
     @transaction.atomic
     def complete(self, request, pk=None):
+        request.user.__class__.objects.select_for_update(no_key=True).get(pk=request.user.pk)
         workout = lock_session(request.user, pk)
         if workout.status == WorkoutSession.Status.COMPLETED:
             return self.completion_response(workout)

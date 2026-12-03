@@ -12,6 +12,9 @@ class PersonalRecord(models.Model):
         ESTIMATED_ONE_REP_MAX = 'estimated_1rm', 'Estimated one-rep max'
         SET_VOLUME = 'set_volume', 'Highest set volume'
         EXERCISE_VOLUME = 'exercise_volume', 'Highest workout exercise volume'
+        BODYWEIGHT_REPS = 'bodyweight_reps', 'Most bodyweight repetitions'
+        ASSISTED_REPS = 'assisted_reps', 'Most repetitions at assistance'
+        LEAST_ASSISTANCE = 'least_assistance', 'Least assistance'
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

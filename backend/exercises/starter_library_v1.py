@@ -56,7 +56,7 @@ EXERCISES = [
 ]
 
 
-def seed_starter_library(apps, database):
+def seed_starter_library(apps, database, *, include_load_type=False):
     muscle = apps.get_model('exercises', 'MuscleGroup').objects.using(database)
     equipment = apps.get_model('exercises', 'Equipment').objects.using(database)
     exercise = apps.get_model('exercises', 'Exercise').objects.using(database)
@@ -81,6 +81,7 @@ def seed_starter_library(apps, database):
             'primary_muscle': muscles[muscle_name],
             'equipment': equipment_by_name[equipment_name],
             'instructions': f'Perform {name} with controlled form and a comfortable range of motion.',
+            **({'load_type': 'bodyweight'} if include_load_type and equipment_name == 'Bodyweight' else {}),
         })
         created += added
     return created

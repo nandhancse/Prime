@@ -10,7 +10,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        created = seed_starter_library(apps, DEFAULT_DB_ALIAS)
+        created = seed_starter_library(apps, DEFAULT_DB_ALIAS, include_load_type=True)
         self.stdout.write(self.style.SUCCESS(
             f'Seed complete: {created} exercises created, {len(EXERCISES) - created} already present.'
         ))

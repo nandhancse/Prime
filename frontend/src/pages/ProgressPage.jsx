@@ -9,6 +9,7 @@ import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import PageHeader from '../components/PageHeader.jsx'
 import ProgressChart from '../components/ProgressChart.jsx'
 import TrainingProgressPanel from '../components/TrainingProgressPanel.jsx'
+import WorkoutCalendar from '../components/WorkoutCalendar.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { displayWeight, formatWeight, localDateValue, storedWeight } from '../utils/format.js'
 import { chartPoints, shortProgressDate } from '../utils/progress.js'
@@ -23,7 +24,7 @@ const measurementFields = [
 const blankMeasurement = {
   date: '', body_weight_kg: '', notes: '', ...Object.fromEntries(measurementFields.map(([name]) => [name, ''])),
 }
-const tabs = [['training', 'Training'], ['body', 'Body weight'], ['measurements', 'Entries']]
+const tabs = [['training', 'Training'], ['calendar', 'Calendar'], ['body', 'Body weight'], ['measurements', 'Entries']]
 const goalDescriptions = {
   muscle_gain: 'Follow your body-weight trend alongside your training and body measurements. The scale measures total body weight.',
   fat_loss: 'Follow your body-weight trend alongside body-fat or waist measurements if you track them.',
@@ -74,7 +75,7 @@ function ProgressPage() {
   useDialogFocus(formOpen, dialog)
 
   useEffect(() => {
-    if (tab === 'training') return undefined
+    if (tab === 'training' || tab === 'calendar') return undefined
     const controller = new AbortController()
     Promise.all([getMeasurements({}, controller.signal), getBodyProgress(controller.signal)]).then(([measurements, summary]) => {
       if (!controller.signal.aborted) setResult({ attempt, measurements, summary })
@@ -165,7 +166,7 @@ function ProgressPage() {
         {tabs.map(([value, label]) => <button className={tab === value ? 'active' : ''} type="button" aria-pressed={tab === value} key={value}
           onClick={() => setSearchParams(value === 'training' ? {} : { view: value })}>{label}</button>)}
       </div>
-      {tab === 'training' ? <TrainingProgressPanel unit={unit} /> : <>
+      {tab === 'training' ? <TrainingProgressPanel unit={unit} /> : tab === 'calendar' ? <WorkoutCalendar /> : <>
         {!body && <LoadingSpinner label="Loading body progress..." />}
         <ErrorMessage message={body?.error} onRetry={() => setAttempt((value) => value + 1)} />
       </>}

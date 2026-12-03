@@ -17,6 +17,6 @@ export function filterExercises(exercises, excludedIds, search) {
   const query = search.trim().toLowerCase()
   const excluded = new Set(excludedIds)
   return exercises.filter((exercise) => (
-    !excluded.has(exercise.id) && exercise.name.toLowerCase().includes(query)
+    !excluded.has(exercise.id) && [exercise.name, ...(exercise.search_aliases || [])].some((name) => name.toLowerCase().includes(query))
   ))
 }

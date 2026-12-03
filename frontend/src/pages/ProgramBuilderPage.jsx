@@ -10,6 +10,7 @@ import PageHeader from '../components/PageHeader.jsx'
 import ProgramDayCard from '../components/ProgramDayCard.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { changeOrderedItems, selectedDay } from '../utils/programBuilder.js'
+import { presetProgram, presets, swapExercise, weekdays } from '../utils/presets.js'
 
 
 const initialProgram = {
@@ -80,6 +81,10 @@ function ProgramBuilder({ programId }) {
   const activeDayIndex = program.days.indexOf(activeDay)
   const navigate = useNavigate()
   const currentStep = steps[step - 1]
+  const weekdayIndex = weekdays.indexOf(activeDay?.day_of_week)
+  const repeatDay = weekdayIndex >= 0 && weekdayIndex < 6
+    ? program.days.find((day) => day.day_of_week === weekdays[(weekdayIndex + 3) % 6] && day.name === activeDay.name && !day.is_rest_day)
+    : null
 
   useEffect(() => {
     const request = new AbortController()
@@ -108,6 +113,43 @@ function ProgramBuilder({ programId }) {
   function retryLibrary() {
     setExerciseLibrary({ exercises: [], loading: true, error: '' })
     setLibraryAttempt((attempt) => attempt + 1)
+  }
+
+  function choosePreset(preset) {
+    try {
+      const draft = presetProgram(preset, exerciseLibrary.exercises, user.default_rest_seconds ?? 90)
+      setProgram(draft)
+      setActiveDayId(draft.days[0].localId)
+      setError('')
+      setStep(4)
+      window.scrollTo({ top: 0 })
+    } catch (failure) {
+      setError(failure.message)
+    }
+  }
+
+  function rememberExercise(exercise) {
+    setExerciseLibrary((library) => ({ ...library, exercises: [...library.exercises, exercise] }))
+  }
+
+  function replaceExercise(dayId, itemId, exercise, slot, repeat) {
+    const targets = new Map([[dayId, itemId], ...(repeat ? [repeat] : [])])
+    setProgram((current) => {
+      for (const [id, target] of targets) {
+        const items = current.days.find((day) => day.localId === id)?.exercises
+        if (!items?.some((item) => item.localId === target) || items.some((item) => item.localId !== target && item.exercise_id === exercise.id)) return current
+      }
+      return {
+        ...current,
+        days: current.days.map((day) => {
+          const target = targets.get(day.localId)
+          return target ? {
+            ...day,
+            exercises: day.exercises.map((item) => item.localId === target ? swapExercise(item, exercise, slot) : item),
+          } : day
+        }),
+      }
+    })
   }
 
   function addDay() {
@@ -188,6 +230,7 @@ function ProgramBuilder({ programId }) {
           target_reps_max: Number(item.target_reps_max),
           target_weight: item.target_weight || '0',
           rest_seconds: Number(item.rest_seconds),
+          slot_key: item.slot_key || '',
           notes: item.notes,
         })),
       })),
@@ -314,6 +357,15 @@ function ProgramBuilder({ programId }) {
 
           {step === 1 && (
             <div className="builder-card program-basics">
+              {!editing && !program.days.length && <section className="preset-picker" aria-label="Program presets">
+                <div><h3>Start with a preset</h3><p>Six days planned, with sets and reps ready to go.</p></div>
+                {presets.map((preset) => <button className="preset-option" type="button" key={preset.key}
+                  disabled={exerciseLibrary.loading || Boolean(exerciseLibrary.error)} onClick={() => choosePreset(preset)}>
+                  <span><strong>{preset.name}</strong><small>{preset.description}</small></span><ArrowRight size={18} aria-hidden="true" />
+                </button>)}
+                <ErrorMessage message={exerciseLibrary.error} onRetry={retryLibrary} />
+                <h3>Build your own</h3>
+              </section>}
               <label>
                 <span>Program name</span>
                 <input
@@ -424,7 +476,8 @@ function ProgramBuilder({ programId }) {
                     onClick={() => setActiveDayId(day.localId)}
                   >
                     <span>{day.name || `Day ${index + 1}`}</span>
-                    <small>{day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small>
+                    <small>{day.day_of_week !== 'flexible' && <>{day.day_of_week.slice(0, 3).toUpperCase()} · </>}
+                      {day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small>
                   </button>
                 ))}
               </div>
@@ -437,8 +490,11 @@ function ProgramBuilder({ programId }) {
                   totalDays={program.days.length}
                   exerciseLibrary={exerciseLibrary}
                   defaultRestSeconds={user.default_rest_seconds ?? 90}
+                  repeatDay={repeatDay}
                   onRetryLibrary={retryLibrary}
+                  onExerciseCreated={rememberExercise}
                   onChange={(nextDay) => updateDay(activeDay.localId, nextDay)}
+                  onSwap={replaceExercise}
                   onMove={moveDay}
                   onRemove={removeDay}
                 />
@@ -476,6 +532,11 @@ function ProgramBuilder({ programId }) {
                   {program.description && <p>{program.description}</p>}
                 </div>
                 <strong>{program.days.filter((day) => !day.is_rest_day).length} workouts</strong>
+              </div>
+
+              <div className="card-actions wrap">
+                <button className="text-button" type="button" onClick={() => goBackToStep(1)}>Edit name</button>
+                <button className="button button-secondary button-small" type="button" onClick={() => goBackToStep(3)}>Customize workouts</button>
               </div>
 
               <div className="review-days">

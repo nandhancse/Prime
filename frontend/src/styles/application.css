@@ -1571,6 +1571,52 @@ textarea:focus {
 .progress-chart .chart-wrap { height: clamp(14rem, 40vw, 19rem); }
 .progress-page .page-actions { max-width: 100%; }
 
+.preset-picker { display: grid; gap: .65rem; }
+.preset-picker p, .calendar-heading p, .calendar-detail p, .reminder-settings p { margin: .25rem 0 0; color: var(--text-secondary); }
+.preset-option {
+  display: flex; align-items: center; justify-content: space-between; gap: .7rem;
+  min-height: 3.75rem; width: 100%; padding: .75rem; text-align: left;
+  border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-raised); color: var(--text-primary);
+}
+.preset-option svg { flex-shrink: 0; color: var(--accent); }
+.preset-option small, .muscle-slot small { display: block; margin-top: .2rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.muscle-groups, .quick-exercise { border: 1px solid var(--border); border-radius: .75rem; padding: .7rem; }
+.muscle-groups summary, .muscle-group summary, .quick-exercise summary { cursor: pointer; padding: .55rem 0; }
+.muscle-group { border-top: 1px solid var(--border); }
+.muscle-group summary small { float: right; color: var(--text-secondary); }
+.muscle-group-actions, .quick-exercise { display: grid; gap: .55rem; }
+.muscle-slot, .today-actions, .calendar-heading, .reminder-day { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+.muscle-slot { padding: .1rem 0 .1rem .6rem; }
+.muscle-slot > span { min-width: 0; }
+.exercise-targets > summary { cursor: pointer; font-size: .82rem; color: var(--text-secondary); padding: .3rem 0 .6rem; }
+.today-actions { flex-wrap: wrap; }
+.today-actions a { color: var(--text-secondary); font-size: .85rem; }
+.today-actions .text-button, .muscle-slot .text-button { min-height: 44px; }
+.today-summary h2, .today-summary p { overflow-wrap: anywhere; }
+.workout-calendar { display: grid; gap: .9rem; max-width: 36rem; }
+.calendar-heading > div:last-child { display: flex; gap: .3rem; }
+.calendar-heading .icon-button { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; text-align: center; }
+.calendar-weekday { font-size: .68rem; color: var(--text-secondary); padding: .25rem 0; }
+.calendar-cell {
+  display: grid; place-items: center; align-content: center; padding: 0; min-width: 0; min-height: 44px;
+  border: 1px solid var(--border); border-radius: .45rem; background: var(--surface-raised);
+  color: var(--text-primary); font-variant-numeric: tabular-nums; gap: .1rem; font-size: .85rem;
+}
+.calendar-cell small { min-height: .72rem; line-height: 1; }
+.calendar-cell.completed { background: #213b20; color: #c5f599; }
+.calendar-cell.skipped, .calendar-cell.missed { background: #492623; color: #ffd0c7; }
+.calendar-cell.scheduled { border-style: dashed; }
+.calendar-cell.unplanned { background: transparent; color: var(--text-secondary); }
+.calendar-cell[aria-current="date"] { border-color: var(--accent); }
+.calendar-cell[aria-pressed="true"] { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.calendar-legend { display: flex; gap: .5rem 1rem; flex-wrap: wrap; font-size: .75rem; color: var(--text-secondary); }
+.calendar-detail { border-top: 1px solid var(--border); padding-top: .8rem; display: grid; gap: .3rem; }
+.calendar-detail a { color: var(--accent); width: fit-content; }
+.reminder-settings details > summary { padding: .65rem 0; cursor: pointer; }
+.reminder-day { padding: .45rem 0; align-items: end; }
+.reminder-day label { flex: 1; min-width: 0; }
+
 @media (max-width: 390px) {
   .progress-page .page-header { grid-template-columns: 1fr; gap: .5rem; }
   .progress-page .page-actions { justify-content: flex-start; }

@@ -1,8 +1,11 @@
 import { lazy, Suspense } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
+import ReminderBridge from './components/ReminderBridge.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
+import { useAuth } from './context/useAuth.js'
 import DashboardPage from './pages/DashboardPage.jsx'
 import DevStatusPage from './pages/DevStatusPage.jsx'
 import ExercisesPage from './pages/ExercisesPage.jsx'
@@ -26,11 +29,19 @@ import './App.css'
 
 const ProgressPage = lazy(() => import('./pages/ProgressPage.jsx'))
 
+function EntryPage() {
+  const { user, loading } = useAuth()
+  if (!Capacitor.isNativePlatform()) return <LandingPage />
+  if (loading) return <div className="route-loading" role="status">Opening PRime...</div>
+  return user ? <Navigate to={user.onboarding_completed ? '/dashboard' : '/onboarding'} replace /> : <LandingPage />
+}
+
 function App() {
   return (
     <AuthProvider>
+      <ReminderBridge />
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<EntryPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />

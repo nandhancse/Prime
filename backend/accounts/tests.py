@@ -212,14 +212,38 @@ class AuthenticationTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(set(response.data), {'height_cm', 'current_weight_kg', 'weekly_workout_target'})
 
-    def test_historical_profile_can_edit_settings_without_onboarding_fields(self):
+    def test_legacy_flag_does_not_hide_missing_profile_details(self):
         user = self.create_user()
         UserProfile.objects.filter(user=user).update(onboarding_completed=True)
+        self.assertFalse(self.login().data['profile']['onboarding_completed'])
         self.client.force_authenticate(user)
+        self.assertFalse(self.client.get(self.profile_url).data['onboarding_completed'])
         response = self.client.patch(self.profile_url, {'preferred_weight_unit': 'lb'}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertTrue(response.data['onboarding_completed'])
+        self.assertFalse(response.data['onboarding_completed'])
         self.assertEqual(response.data['preferred_weight_unit'], 'lb')
+
+    def test_returning_complete_profile_preserves_baseline_and_rejects_clearing_required_details(self):
+        user = self.create_user()
+        self.client.force_authenticate(user)
+        response = self.client.patch(self.profile_url, {
+            'display_name': 'Jordan', 'height_cm': '175', 'current_weight_kg': '74',
+            'target_weight_kg': '78', 'primary_fitness_goal': 'muscle_gain', 'onboarding_completed': True,
+        }, format='json')
+        self.assertTrue(response.data['onboarding_completed'])
+        self.assertEqual(response.data['starting_weight_kg'], '74.00')
+        self.assertEqual(self.client.patch(self.profile_url, {'height_cm': None}, format='json').status_code, 400)
+        response = self.client.patch(self.profile_url, {'current_weight_kg': '75'}, format='json')
+        self.assertEqual(response.data['starting_weight_kg'], '74.00')
+        self.client.force_authenticate(user=None)
+        self.assertTrue(self.login().data['profile']['onboarding_completed'])
+
+    def test_incomplete_profile_cannot_self_assert_completion(self):
+        self.client.force_authenticate(self.create_user())
+        response = self.client.patch(self.profile_url, {'onboarding_completed': True}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.data), {'display_name', 'height_cm', 'current_weight_kg'})
+        self.assertFalse(self.client.get(self.profile_url).data['onboarding_completed'])
 
     def test_public_login_accepts_valid_credentials_with_an_expired_bearer_header(self):
         self.create_user()
@@ -339,6 +363,34 @@ class GoogleAuthenticationTests(APITestCase):
         social = SocialAccount.objects.get(user=user)
         self.assertEqual(social.provider_user_id, 'google-user-123')
         self.assertEqual(user.fitness_profile.display_name, 'Nandhan PK')
+        self.assertFalse(response.data['profile']['onboarding_completed'])
+
+    @patch('accounts.serializers.verify_google_identity_token')
+    def test_google_login_recreates_missing_profile_and_preserves_completed_profile(self, verify):
+        verify.return_value = self.claims
+        first = self.client.post(self.url, {'credential': 'valid'}, format='json')
+        user = User.objects.get(pk=first.data['user']['id'])
+        UserProfile.objects.filter(user=user).delete()
+        second = self.client.post(self.url, {'credential': 'valid'}, format='json')
+        self.assertFalse(second.data['profile']['onboarding_completed'])
+        self.assertTrue(UserProfile.objects.filter(user=user).exists())
+
+        UserProfile.objects.filter(user=user).update(onboarding_completed=True, height_cm=170)
+        incomplete = self.client.post(self.url, {'credential': 'valid'}, format='json')
+        self.assertFalse(incomplete.data['profile']['onboarding_completed'])
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + incomplete.data['access'])
+        current = self.client.get(reverse('profile'))
+        self.assertFalse(current.data['onboarding_completed'])
+        self.assertEqual(current.data['height_cm'], '170.00')
+        self.assertEqual(self.client.patch(reverse('profile'), {
+            'display_name': 'My saved name', 'current_weight_kg': '70', 'onboarding_completed': True,
+        }, format='json').status_code, 200)
+        verify.return_value = {**self.claims, 'name': 'Renamed Google account'}
+        self.client.credentials()
+        returned = self.client.post(self.url, {'credential': 'valid'}, format='json')
+        self.assertTrue(returned.data['profile']['onboarding_completed'])
+        self.assertEqual(returned.data['profile']['display_name'], 'My saved name')
+        self.assertEqual(returned.data['profile']['starting_weight_kg'], '70.00')
 
     @patch('accounts.serializers.verify_google_identity_token')
     def test_repeated_google_login_returns_same_user(self, verify):

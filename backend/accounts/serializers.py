@@ -49,6 +49,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'gender_display',
             'height_cm',
             'current_weight_kg',
+            'starting_weight_kg',
+            'target_weight_kg',
             'training_experience',
             'training_experience_display',
             'primary_fitness_goal',
@@ -63,49 +65,39 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'compact_workout_layout',
             'confirm_before_incomplete_workout',
             'confirm_before_cancel_workout',
+            'leaderboard_opt_in',
+            'leaderboard_name',
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = ['starting_weight_kg', 'created_at', 'updated_at']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['onboarding_completed'] = instance.setup_complete
+        return data
+
+    def validate_leaderboard_name(self, value):
+        if '@' in value or any(character in value for character in '\r\n'):
+            raise serializers.ValidationError('Use a public nickname without an email address.')
+        return value
 
     def validate(self, attrs):
-        already_complete = getattr(self.instance, 'onboarding_completed', False)
+        profile = self.instance or UserProfile()
+        already_complete = profile.setup_complete
         if already_complete and attrs.get('onboarding_completed') is False:
             raise serializers.ValidationError({'onboarding_completed': 'Setup is already complete.'})
-        completing = attrs.get('onboarding_completed') is True and not already_complete
-        split = attrs.get(
-            'current_training_split',
-            getattr(self.instance, 'current_training_split', UserProfile.TrainingSplit.NONE),
-        )
-        custom_split = attrs.get(
-            'custom_training_split',
-            getattr(self.instance, 'custom_training_split', ''),
-        )
-
-        if split == UserProfile.TrainingSplit.CUSTOM and not str(custom_split).strip():
-            raise serializers.ValidationError(
-                {'custom_training_split': 'Enter the name of your current split.'}
-            )
-
-        if completing:
-            required = {
-                'display_name': attrs.get('display_name', getattr(self.instance, 'display_name', '')),
-                'height_cm': attrs.get('height_cm', getattr(self.instance, 'height_cm', None)),
-                'current_weight_kg': attrs.get(
-                    'current_weight_kg',
-                    getattr(self.instance, 'current_weight_kg', None),
-                ),
-            }
-            missing = [key for key, value in required.items() if value in ('', None)]
-            if missing:
-                raise serializers.ValidationError({
-                    key: 'Complete this field before finishing setup.'
-                    for key in missing
-                })
-
-        if split != UserProfile.TrainingSplit.CUSTOM:
+        errors = profile.setup_errors(attrs)
+        if (already_complete or attrs.get('onboarding_completed') is True) and errors:
+            raise serializers.ValidationError(errors)
+        if 'custom_training_split' in errors and ('current_training_split' in attrs or 'custom_training_split' in attrs):
+            raise serializers.ValidationError({'custom_training_split': errors['custom_training_split']})
+        if profile.onboarding_completed and not already_complete and attrs.get('onboarding_completed') is not True:
+            attrs['onboarding_completed'] = False
+        if attrs.get('current_training_split', profile.current_training_split) != UserProfile.TrainingSplit.CUSTOM:
             attrs['custom_training_split'] = ''
-
+        if attrs.get('onboarding_completed') is True and profile.starting_weight_kg is None:
+            attrs['starting_weight_kg'] = attrs.get('current_weight_kg', profile.current_weight_kg)
         return attrs
 
 

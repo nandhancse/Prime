@@ -369,7 +369,6 @@ function ProgramBuilder({ programId }) {
               <label>
                 <span>Program name</span>
                 <input
-                  autoFocus
                   value={program.name}
                   onChange={(event) => setProgram((current) => ({ ...current, name: event.target.value }))}
                   placeholder="Upper / Lower 4 Day"

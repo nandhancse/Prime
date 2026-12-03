@@ -161,7 +161,7 @@ function ProgressPage() {
 
   return (
     <main className="app-page progress-page">
-      <PageHeader title="Progress" actions={<button className="button button-primary button-small" type="button" onClick={() => openMeasurement()}>Add measurement</button>} />
+      <PageHeader title="Progress" actions={tab !== 'calendar' && <button className="button button-primary button-small" type="button" onClick={() => openMeasurement()}>Add measurement</button>} />
       <div className="tabs compact-tabs" aria-label="Progress section">
         {tabs.map(([value, label]) => <button className={tab === value ? 'active' : ''} type="button" aria-pressed={tab === value} key={value}
           onClick={() => setSearchParams(value === 'training' ? {} : { view: value })}>{label}</button>)}

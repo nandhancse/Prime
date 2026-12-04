@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, History } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getApiMessage } from '../api/errors.js'
@@ -18,7 +18,8 @@ function dateAtNoon(value) {
 }
 
 function WorkoutCalendar() {
-  const [month, setMonth] = useState(() => localDateValue().slice(0, 7))
+  const currentMonth = localDateValue().slice(0, 7)
+  const [month, setMonth] = useState(currentMonth)
   const [picked, setPicked] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
@@ -46,9 +47,10 @@ function WorkoutCalendar() {
   return <section className="progress-panel workout-calendar" aria-label="Workout calendar">
     <div className="calendar-heading">
       <div><h2>Workout calendar</h2><p>{monthLabel}</p></div>
-      <div>
-        <button type="button" className="icon-button" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={19} /></button>
-        <button type="button" className="icon-button" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={19} /></button>
+      <div className="calendar-navigation">
+        <button type="button" className="button button-secondary button-small calendar-arrow" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={19} aria-hidden="true" /></button>
+        <button type="button" className="button button-secondary button-small" onClick={() => { setMonth(currentMonth); setPicked('') }}>Today</button>
+        <button type="button" className="button button-secondary button-small calendar-arrow" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={19} aria-hidden="true" /></button>
       </div>
     </div>
     {loading && <LoadingSpinner label="Loading workout calendar..." />}
@@ -64,11 +66,16 @@ function WorkoutCalendar() {
         <span>{Number(day.date.slice(-2))}</span><small aria-hidden="true">{states[day.status][1]}</small>
       </button>)}
     </div>}
-    <div className="calendar-legend"><span>✓ Completed</span><span>× Skipped or missed</span><span>– Rest</span><span>· Scheduled</span></div>
+    <div className="calendar-legend">
+      <span><i className="completed" aria-hidden="true">✓</i> Completed</span><span><i className="skipped" aria-hidden="true">×</i> Skipped or missed</span>
+      <span><i className="rest" aria-hidden="true">–</i> Rest</span><span><i className="scheduled" aria-hidden="true">·</i> Scheduled</span>
+    </div>
     {selected && <div className="calendar-detail" aria-live="polite">
       <h3>{dateAtNoon(selected.date).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
       <p>{states[selected.status][0]}{selected.name && selected.status !== 'rest' ? ' · ' + selected.name : ''}</p>
-      {selected.workouts.map((workout) => <Link key={workout.id} to={'/history/' + workout.id}>{workout.name} →</Link>)}
+      {selected.workouts.map((workout) => <Link className="button button-secondary button-small" key={workout.id} to={'/history/' + workout.id}>
+        <History size={17} aria-hidden="true" /> {workout.name}
+      </Link>)}
     </div>}
   </section>
 }

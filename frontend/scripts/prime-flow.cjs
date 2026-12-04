@@ -444,6 +444,66 @@ async function main() {
   }
   assert.deepEqual(pageErrors, [])
   log('Home reflects today’s calendar, with skip, undo and completion on training days')
+
+  await page.getByRole('button', { name: 'Previous month' }).click()
+  await click('Today')
+  await page.locator('.calendar-cell[aria-current="date"][aria-pressed="true"]').waitFor()
+  await visit('/programs/new')
+  await page.getByRole('textbox', { name: 'Program name', exact: true }).fill('Repeat training week')
+  await continued()
+  for (const [index, name, weekday] of [[0, 'Push', 'monday'], [1, 'Pull', 'tuesday'], [2, 'Legs', 'wednesday']]) {
+    await day(index, name)
+    await page.locator('.day-setup-list article').nth(index).getByLabel('Schedule', exact).selectOption(weekday)
+  }
+  await click('Repeat Monday–Wednesday on Thursday–Saturday')
+  await capture('repeat-training-week')
+  await continued()
+  await page.getByRole('tab').first().waitFor()
+  assert.equal(await page.getByRole('tab').count(), 3)
+  for (const [name, exercise] of [['Push', 'Barbell Bench Press'], ['Pull', 'Lat Pulldown'], ['Legs', 'Leg Press']]) {
+    await selectDay(name)
+    await choose(name, [exercise])
+  }
+  await continued()
+  await expectText('6 workouts')
+  await click('Create program')
+  await expectPath('/programs/\\d+')
+  const repeatPath = new URL(page.url()).pathname
+  const repeatedProgram = await requests(repeatPath.slice(1) + '/')
+  assert.deepEqual(repeatedProgram.days.map((day) => [day.day_of_week, day.exercises[0].exercise.name]), [
+    ['monday', 'Barbell Bench Press'], ['tuesday', 'Lat Pulldown'], ['wednesday', 'Leg Press'],
+    ['thursday', 'Barbell Bench Press'], ['friday', 'Lat Pulldown'], ['saturday', 'Leg Press'],
+  ])
+  assert.equal(new Set(repeatedProgram.days.map((day) => day.id)).size, 6)
+  log('calendar returns to today and three workouts populate six distinct weekdays')
+
+  await page.getByRole('link', { name: 'Share', exact: true }).click()
+  await click('Create share code')
+  const shareInput = page.getByRole('textbox', { name: 'Share code', ...exact })
+  await shareInput.waitFor()
+  const shareCode = await shareInput.inputValue()
+  assert.match(shareCode, /^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
+  await click('Copy code')
+  await expectText('Share code copied.')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), shareCode)
+  await page.getByRole('link', { name: 'Back to program', exact: true }).click()
+  await expectPath(repeatPath)
+  await visit('/programs')
+  await page.getByRole('link', { name: 'Use share code', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Program code', exact: true }).fill(shareCode)
+  await click('Preview program')
+  await page.getByRole('heading', { name: 'Repeat training week', exact: true }).waitFor()
+  await capture('shared-program-preview')
+  await click('Save a copy')
+  await expectPath('/programs/\\d+')
+  await expectText('Shared program added.')
+  const copied = await requests(new URL(page.url()).pathname.slice(1) + '/')
+  assert.equal(copied.name, 'Repeat training week (2)')
+  assert.equal(copied.is_active, false)
+  assert.equal(copied.days.length, 6)
+  assert.deepEqual(pageErrors, [])
+  log('program owner creates a code, previews the program, and saves an independent copy')
 }
 
 main().catch(async (error) => {

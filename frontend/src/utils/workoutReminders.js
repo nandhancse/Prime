@@ -23,6 +23,7 @@ export function syncWorkoutReminders(account, signal) {
     const desiredIds = new Set(desired.map(({ id }) => id))
     const obsolete = pending.filter(({ id }) => !desiredIds.has(id)).map(({ id }) => ({ id }))
     if (obsolete.length) await LocalNotifications.cancel({ notifications: obsolete })
+    return calendar?.schedule || []
   })
   queue = work
   return work

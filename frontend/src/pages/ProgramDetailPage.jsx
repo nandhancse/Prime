@@ -93,6 +93,7 @@ function ProgramDetail({ programId }) {
           <>
             {!program.is_active && <button className="button button-primary" type="button" onClick={handleActivate} disabled={busy}>Activate</button>}
             <Link className="button button-secondary" to={`/programs/${program.id}/edit`}>Edit</Link>
+            <Link className="button button-secondary" to={`/programs/${program.id}/share`}><Share2 size={17} aria-hidden="true" /> Share</Link>
           </>
         )}
       />
@@ -151,3 +152,4 @@ function ProgramDetail({ programId }) {
 }
 
 export default ProgramDetailPage
+import { Share2 } from 'lucide-react'

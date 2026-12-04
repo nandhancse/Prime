@@ -15,6 +15,7 @@ import LeaderboardPage from './pages/LeaderboardPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import ProgramBuilderPage from './pages/ProgramBuilderPage.jsx'
 import ProgramDetailPage from './pages/ProgramDetailPage.jsx'
+import { ImportProgramPage, ShareProgramPage } from './pages/ProgramSharingPage.jsx'
 import ProgramsPage from './pages/ProgramsPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import MorePage from './pages/MorePage.jsx'
@@ -52,8 +53,10 @@ function App() {
           <Route path="/exercises" element={<ExercisesPage />} />
           <Route path="/programs" element={<ProgramsPage />} />
           <Route path="/programs/new" element={<ProgramBuilderPage />} />
+          <Route path="/programs/import" element={<ImportProgramPage />} />
           <Route path="/programs/:programId" element={<ProgramDetailPage />} />
           <Route path="/programs/:programId/edit" element={<ProgramBuilderPage />} />
+          <Route path="/programs/:programId/share" element={<ShareProgramPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/history/:sessionId" element={<WorkoutDetailPage />} />
           <Route path="/progress" element={<Suspense fallback={<div className="route-loading" role="status">Loading progress...</div>}><ProgressPage /></Suspense>} />

@@ -24,7 +24,7 @@ const measurementFields = [
 const blankMeasurement = {
   date: '', body_weight_kg: '', notes: '', ...Object.fromEntries(measurementFields.map(([name]) => [name, ''])),
 }
-const tabs = [['training', 'Training'], ['calendar', 'Calendar'], ['body', 'Body weight'], ['measurements', 'Entries']]
+const tabs = [['training', 'Training', Activity], ['calendar', 'Calendar', CalendarDays], ['body', 'Body weight', Scale], ['measurements', 'Entries', List]]
 const goalDescriptions = {
   muscle_gain: 'Follow your body-weight trend alongside your training and body measurements. The scale measures total body weight.',
   fat_loss: 'Follow your body-weight trend alongside body-fat or waist measurements if you track them.',
@@ -162,9 +162,9 @@ function ProgressPage() {
   return (
     <main className="app-page progress-page">
       <PageHeader title="Progress" actions={tab !== 'calendar' && <button className="button button-primary button-small" type="button" onClick={() => openMeasurement()}>Add measurement</button>} />
-      <div className="tabs compact-tabs" aria-label="Progress section">
-        {tabs.map(([value, label]) => <button className={tab === value ? 'active' : ''} type="button" aria-pressed={tab === value} key={value}
-          onClick={() => setSearchParams(value === 'training' ? {} : { view: value })}>{label}</button>)}
+      <div className="progress-tabs" role="group" aria-label="Progress section">
+        {tabs.map(([value, label, Icon]) => <button className={`button button-small ${tab === value ? 'button-primary' : 'button-secondary'}`} type="button" aria-pressed={tab === value} key={value}
+          onClick={() => setSearchParams(value === 'training' ? {} : { view: value })}><Icon size={16} aria-hidden="true" /> {label}</button>)}
       </div>
       {tab === 'training' ? <TrainingProgressPanel unit={unit} /> : tab === 'calendar' ? <WorkoutCalendar /> : <>
         {!body && <LoadingSpinner label="Loading body progress..." />}
@@ -215,3 +215,4 @@ function ProgressPage() {
 }
 
 export default ProgressPage
+import { Activity, CalendarDays, List, Scale } from 'lucide-react'

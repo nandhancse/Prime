@@ -1,3 +1,5 @@
+import secrets
+
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
@@ -47,6 +49,18 @@ class WorkoutProgram(models.Model):
 
     def __str__(self):
         return self.name
+
+
+def generate_share_code():
+    alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
+    return ''.join(secrets.choice(alphabet) for _ in range(16))
+
+
+class ProgramShare(models.Model):
+    program = models.OneToOneField(WorkoutProgram, on_delete=models.CASCADE, related_name='share')
+    code = models.CharField(max_length=16, unique=True, default=generate_share_code)
+    expires_at = models.DateTimeField()
+    snapshot = models.JSONField()
 
 
 class ProgramDay(models.Model):

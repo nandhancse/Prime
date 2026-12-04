@@ -1589,13 +1589,15 @@ textarea:focus {
 .muscle-slot { padding: .1rem 0 .1rem .6rem; }
 .muscle-slot > span { min-width: 0; }
 .exercise-targets > summary { cursor: pointer; font-size: .82rem; color: var(--text-secondary); padding: .3rem 0 .6rem; }
-.today-actions { flex-wrap: wrap; }
-.today-actions a { color: var(--text-secondary); font-size: .85rem; }
-.today-actions .text-button, .muscle-slot .text-button { min-height: 44px; }
+.today-actions { flex-wrap: wrap; justify-content: flex-start; }
+.muscle-slot .text-button { min-height: 44px; }
 .today-summary h2, .today-summary p { overflow-wrap: anywhere; }
+.progress-tabs { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.progress-tabs .button { flex: 1 0 auto; }
 .workout-calendar { display: grid; gap: .9rem; max-width: 36rem; }
-.calendar-heading > div:last-child { display: flex; gap: .3rem; }
-.calendar-heading .icon-button { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+.calendar-heading { flex-wrap: wrap; }
+.calendar-navigation { display: flex; gap: .3rem; }
+.calendar-navigation .calendar-arrow { min-width: 44px; padding-inline: .45rem; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; text-align: center; }
 .calendar-weekday { font-size: .68rem; color: var(--text-secondary); padding: .25rem 0; }
 .calendar-cell {
@@ -1604,18 +1606,36 @@ textarea:focus {
   color: var(--text-primary); font-variant-numeric: tabular-nums; gap: .1rem; font-size: .85rem;
 }
 .calendar-cell small { min-height: .72rem; line-height: 1; }
-.calendar-cell.completed { background: #213b20; color: #c5f599; }
-.calendar-cell.skipped, .calendar-cell.missed { background: #492623; color: #ffd0c7; }
-.calendar-cell.scheduled { border-style: dashed; }
-.calendar-cell.unplanned { background: transparent; color: var(--text-secondary); }
+.calendar-cell.completed, .calendar-legend .completed { background: #213b20; color: #c5f599; }
+.calendar-cell.skipped, .calendar-cell.missed, .calendar-legend .skipped { background: #492623; color: #ffd0c7; }
+.calendar-cell.scheduled, .calendar-legend .scheduled { border-style: dashed; }
+.calendar-cell.unplanned { background: var(--surface); color: var(--text-secondary); }
+.calendar-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .calendar-cell[aria-current="date"] { border-color: var(--accent); }
 .calendar-cell[aria-pressed="true"] { outline: 2px solid var(--text-primary); outline-offset: 1px; }
 .calendar-legend { display: flex; gap: .5rem 1rem; flex-wrap: wrap; font-size: .75rem; color: var(--text-secondary); }
+.calendar-legend span { display: inline-flex; align-items: center; gap: .35rem; }
+.calendar-legend i { display: grid; place-items: center; min-width: 1.2rem; height: 1.2rem; border: 1px solid var(--border); border-radius: .28rem; background: var(--surface-raised); font-style: normal; }
 .calendar-detail { border-top: 1px solid var(--border); padding-top: .8rem; display: grid; gap: .3rem; }
-.calendar-detail a { color: var(--accent); width: fit-content; }
-.reminder-settings details > summary { padding: .65rem 0; cursor: pointer; }
+.calendar-detail a { justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
+.reminder-heading { display: flex; align-items: center; gap: .5rem; scroll-margin-top: 1rem; }
+.reminder-settings details > summary { display: flex; justify-content: space-between; }
+.reminder-settings details[open] > summary svg { transform: rotate(180deg); }
 .reminder-day { padding: .45rem 0; align-items: end; }
 .reminder-day label { flex: 1; min-width: 0; }
+.repeat-week-button { justify-self: start; text-align: left; }
+.program-share-panel { gap: .9rem; }
+.program-share-panel p, .shared-preview summary span, .shared-preview li span { color: var(--text-secondary); margin: 0; }
+.share-code { font-family: monospace; letter-spacing: .08em; }
+.shared-preview { display: grid; gap: .55rem; }
+.shared-preview details { padding: .65rem; border: 1px solid var(--border); border-radius: .6rem; }
+.shared-preview summary { cursor: pointer; padding-block: .35rem; }
+.shared-preview-heading p { margin-top: .3rem; }
+.shared-preview summary > span { display: block; margin-left: 1rem; }
+.shared-weekday { text-transform: capitalize; }
+.shared-preview ul { margin: .5rem 0 0; padding-left: 1rem; }
+.shared-preview li { padding: .25rem 0; }
+.shared-preview li span { display: block; }
 
 @media (max-width: 390px) {
   .progress-page .page-header { grid-template-columns: 1fr; gap: .5rem; }

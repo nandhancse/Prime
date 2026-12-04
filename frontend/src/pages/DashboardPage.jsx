@@ -1,4 +1,5 @@
-import { Flame, Scale, Trophy } from 'lucide-react'
+import { Capacitor } from '@capacitor/core'
+import { Bell, CalendarDays, Flame, Scale, Trophy } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getDashboardAnalytics } from '../api/analytics.js'
@@ -131,7 +132,7 @@ function DashboardPage() {
           </div>
           {todayStatus === 'skipped'
             ? <button className="button button-secondary button-small" disabled={changingSkip} type="button" onClick={() => skip(false)}>Undo skip</button>
-            : <Link className="button button-secondary button-small" to="/progress?view=calendar">Calendar</Link>}
+            : <Link className="button button-secondary button-small" to="/progress?view=calendar"><CalendarDays size={17} aria-hidden="true" /> Calendar</Link>}
         </section> : <button className="home-primary-action" type="button" onClick={start} disabled={starting || changingSkip}>
           <span>
             {data?.active_workout
@@ -151,8 +152,11 @@ function DashboardPage() {
           </strong>
         </button>}
         {!data.active_workout && todayStatus === 'scheduled' && <div className="today-actions">
-          <Link to="/progress?view=calendar">Workout calendar</Link>
-          <button className="text-button" type="button" disabled={changingSkip || starting} onClick={() => skip(true)}>Skip today’s workout</button>
+          <Link className="button button-secondary button-small" to="/progress?view=calendar"><CalendarDays size={17} aria-hidden="true" /> Calendar</Link>
+          {Capacitor.getPlatform() === 'android' && <Link className="button button-secondary button-small" to="/settings#workout-reminders">
+            <Bell size={17} aria-hidden="true" /> Set reminder
+          </Link>}
+          <button className="button button-secondary button-small" type="button" disabled={changingSkip || starting} onClick={() => skip(true)}>Skip today’s workout</button>
         </div>}
 
         {data.active_program && (

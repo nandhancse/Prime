@@ -53,7 +53,10 @@ function ProgramsPage() {
     <main className="app-page">
       <PageHeader
         title="Programs"
-        actions={<Link className="button button-primary" to="/programs/new">+ New Program</Link>}
+        actions={<>
+          <Link className="button button-secondary button-small" to="/programs/import"><Link2 size={17} aria-hidden="true" /> Use share code</Link>
+          <Link className="button button-primary button-small" to="/programs/new"><Plus size={17} aria-hidden="true" /> New Program</Link>
+        </>}
       />
 
       {message && <p className="status-banner success" role="status">{message}</p>}
@@ -95,3 +98,4 @@ function ProgramsPage() {
 }
 
 export default ProgramsPage
+import { Link2, Plus } from 'lucide-react'

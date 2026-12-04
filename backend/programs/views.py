@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.db.models import Max
 from django.shortcuts import get_object_or_404
-from rest_framework import generics, viewsets
+from django.utils import timezone
+from rest_framework import generics, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -9,12 +12,13 @@ from rest_framework.response import Response
 
 from tracking.workout_calendar import record_schedule
 
-from .models import ProgramDay, ProgramExercise, WorkoutProgram
+from .models import ProgramDay, ProgramExercise, ProgramShare, WorkoutProgram
 from .serializers import (
     ProgramDaySerializer,
     ProgramExerciseSerializer,
     WorkoutProgramSerializer,
 )
+from .sharing import active_share, import_program, share_snapshot, shared_preview
 
 
 class ProgramWriteLock:
@@ -82,6 +86,37 @@ class WorkoutProgramViewSet(ProgramWriteLock, viewsets.ModelViewSet):
         program.activate()
         record_schedule(request.user)
         return Response(self.get_serializer(program).data)
+
+    @action(detail=True, methods=['get', 'post', 'delete'])
+    @transaction.atomic
+    def share(self, request, pk=None):
+        if request.method in {'POST', 'DELETE'}:
+            self.lock_owner()
+        program = self.get_object()
+        if request.method == 'DELETE':
+            ProgramShare.objects.filter(program=program).delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        now = timezone.now()
+        share = ProgramShare.objects.filter(program=program, expires_at__gt=now).first()
+        if share is None and request.method == 'POST':
+            snapshot = share_snapshot(program)
+            if not any(day['exercises'] for day in snapshot['days']):
+                raise ValidationError('Add at least one exercise before sharing this program.')
+            ProgramShare.objects.filter(program=program).delete()
+            share = ProgramShare.objects.create(program=program, snapshot=snapshot, expires_at=now + timedelta(days=7))
+        return Response({'code': share.code, 'expires_at': share.expires_at} if share else {'code': None})
+
+    @action(detail=False, methods=['post'], url_path='shared/preview')
+    def preview_shared(self, request):
+        return Response(shared_preview(active_share(request.data).snapshot))
+
+    @action(detail=False, methods=['post'], url_path='shared/import')
+    @transaction.atomic
+    def import_shared(self, request):
+        self.lock_owner()
+        share = active_share(request.data)
+        return Response(import_program(share, request), status=status.HTTP_201_CREATED)
 
 
 class ProgramDayListCreateView(ProgramWriteLock, generics.ListCreateAPIView):

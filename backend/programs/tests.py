@@ -1,11 +1,14 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from exercises.models import Equipment, Exercise, MuscleGroup
 from workouts.models import WorkoutSession
-from .models import WorkoutProgram
+from .models import ProgramShare, WorkoutProgram
 
 
 User = get_user_model()
@@ -63,6 +66,95 @@ class ProgramApiTests(APITestCase):
         response = self.client.get(reverse('program-detail', args=[program.id]))
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_share_preview_and_import_copy_an_inactive_snapshot_without_private_data(self):
+        custom = Exercise.objects.create(
+            name='Cable rotation', primary_muscle=self.exercise.primary_muscle, equipment=self.exercise.equipment,
+            is_custom=True, created_by=self.user, instructions='private instructions',
+        )
+        payload = self.program_payload()
+        original_item = payload['days'][0]['exercises'][0]
+        original_item.update(exercise_id=custom.pk, notes='private note')
+        payload['days'].append({**payload['days'][0], 'day_of_week': 'thursday', 'order': 1})
+        source = self.client.post(reverse('program-list'), payload, format='json').data
+        share_url = reverse('program-share', args=[source['id']])
+        first_code = self.client.post(share_url).data['code']
+        self.assertEqual(self.client.post(share_url).data['code'], first_code)
+        WorkoutProgram.objects.filter(pk=source['id']).update(name='Edited afterwards')
+
+        active = WorkoutProgram.objects.create(user=self.other_user, name='Push Pull', is_active=True)
+        existing = Exercise.objects.create(
+            name=custom.name, primary_muscle=custom.primary_muscle, equipment=custom.equipment,
+            is_custom=True, created_by=self.other_user, load_type=Exercise.LoadType.ASSISTED,
+        )
+        self.client.force_authenticate(self.other_user)
+        self.assertEqual(self.client.post(share_url).status_code, status.HTTP_404_NOT_FOUND)
+        grouped_code = ' - '.join(first_code[index:index + 4].lower() for index in range(0, 16, 4))
+        code = {'code': grouped_code}
+        preview = self.client.post(reverse('program-preview-shared'), code, format='json')
+        self.assertEqual(preview.data, {
+            'name': 'Push Pull',
+            'days': [
+                {'name': 'Pull', 'day_of_week': day, 'is_rest_day': False,
+                 'exercises': [{'name': 'Cable rotation', 'sets': 3, 'reps_min': 8, 'reps_max': 12, 'rest_seconds': 90}]}
+                for day in ('monday', 'thursday')
+            ],
+        })
+        result = self.client.post(reverse('program-import-shared'), code, format='json')
+        self.assertEqual(result.status_code, status.HTTP_201_CREATED, result.data)
+        self.assertEqual(result.data['name'], 'Push Pull (2)')
+        self.assertEqual(result.data['description'], '')
+        self.assertFalse(result.data['is_active'])
+        active.refresh_from_db()
+        self.assertTrue(active.is_active)
+        self.assertNotEqual(result.data['days'][0]['id'], source['days'][0]['id'])
+        first, second = [day['exercises'][0] for day in result.data['days']]
+        self.assertEqual(first['exercise']['id'], second['exercise']['id'])
+        copied = Exercise.objects.get(pk=first['exercise']['id'])
+        self.assertEqual(copied.created_by, self.other_user)
+        self.assertNotIn(copied.pk, (custom.pk, existing.pk))
+        self.assertEqual(copied.instructions, '')
+        self.assertEqual(first['target_weight'], '0.00')
+        self.assertEqual(first['notes'], '')
+        self.assertEqual(self.client.get(reverse('program-detail', args=[source['id']])).status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_share_requires_sign_in_and_rejects_revoked_expired_or_malformed_codes(self):
+        source = self.client.post(reverse('program-list'), self.program_payload(), format='json').data
+        share_url = reverse('program-share', args=[source['id']])
+        preview_url = reverse('program-preview-shared')
+        code = self.client.post(share_url).data['code']
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.post(preview_url, {'code': code}).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.client.force_authenticate(self.other_user)
+        self.assertEqual(self.client.delete(share_url).status_code, status.HTTP_404_NOT_FOUND)
+        for malformed in ([], {'code': 'BAD'}, {'code': 8765}):
+            self.assertEqual(self.client.post(preview_url, malformed, format='json').status_code, status.HTTP_400_BAD_REQUEST)
+        ProgramShare.objects.filter(code=code).update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.client.post(preview_url, {'code': code}).status_code, status.HTTP_404_NOT_FOUND)
+        self.client.force_authenticate(self.user)
+        renewed = self.client.post(share_url).data['code']
+        self.assertNotEqual(code, renewed)
+        self.assertEqual(self.client.delete(share_url).status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(self.client.post(preview_url, {'code': renewed}).status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_missing_exercise_in_a_snapshot_rolls_back_custom_library_copies(self):
+        custom = Exercise.objects.create(
+            name='Cable rotation', primary_muscle=self.exercise.primary_muscle, equipment=self.exercise.equipment,
+            is_custom=True, created_by=self.user,
+        )
+        payload = self.program_payload()
+        items = payload['days'][0]['exercises']
+        items.insert(0, {**items[0], 'exercise_id': custom.pk})
+        items[1]['order'] = 1
+        source = self.client.post(reverse('program-list'), payload, format='json').data
+        code = self.client.post(reverse('program-share', args=[source['id']])).data['code']
+        self.client.delete(reverse('program-exercise-detail', args=[source['days'][0]['exercises'][1]['id']]))
+        self.exercise.delete()
+        self.client.force_authenticate(self.other_user)
+        response = self.client.post(reverse('program-import-shared'), {'code': code})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Exercise.objects.filter(created_by=self.other_user).exists())
+        self.assertFalse(WorkoutProgram.objects.filter(user=self.other_user).exists())
 
     def test_activating_program_deactivates_previous_program(self):
         first = WorkoutProgram.objects.create(user=self.user, name='First', is_active=True)

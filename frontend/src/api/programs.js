@@ -34,3 +34,23 @@ export async function activateProgram(id) {
   notifyScheduleChanged()
   return response.data
 }
+
+export async function getProgramShare(id, signal) {
+  return (await api.get(`programs/${id}/share/`, { signal })).data
+}
+
+export async function createProgramShare(id) {
+  return (await api.post(`programs/${id}/share/`)).data
+}
+
+export function revokeProgramShare(id) {
+  return api.delete(`programs/${id}/share/`)
+}
+
+export async function previewSharedProgram(code) {
+  return (await api.post('programs/shared/preview/', { code })).data
+}
+
+export async function importSharedProgram(code) {
+  return (await api.post('programs/shared/import/', { code })).data
+}

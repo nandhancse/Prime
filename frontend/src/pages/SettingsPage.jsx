@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { getApiMessage } from '../api/errors.js'
 import { updateProfile } from '../api/profile.js'
 import PageHeader from '../components/PageHeader.jsx'
@@ -8,6 +9,7 @@ import { useAuth } from '../context/useAuth.js'
 
 function SettingsPage() {
   const { user, updateUser, logout } = useAuth()
+  const { hash } = useLocation()
   const [form, setForm] = useState({
     default_rest_seconds: user.default_rest_seconds ?? 90,
     preferred_weight_unit: user.preferred_weight_unit || 'kg',
@@ -56,7 +58,7 @@ function SettingsPage() {
         </section>
         <button className="button button-primary" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save settings'}</button>
       </form>
-      <ReminderSettings key={user.username} account={user.username} />
+      <ReminderSettings key={user.username} account={user.username} focusSettings={hash === '#workout-reminders'} />
       <section className="settings-account"><h2>Account</h2><button className="button button-secondary" type="button" onClick={logout}>Logout</button></section>
     </main>
   )

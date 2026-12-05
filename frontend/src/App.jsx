@@ -27,6 +27,7 @@ import WorkoutHubPage from './pages/WorkoutHubPage.jsx'
 import WorkoutDetailPage from './pages/WorkoutDetailPage.jsx'
 import WorkoutPage from './pages/WorkoutPage.jsx'
 import './App.css'
+import './styles/guided.css'
 
 const ProgressPage = lazy(() => import('./pages/ProgressPage.jsx'))
 

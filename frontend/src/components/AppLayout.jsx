@@ -1,20 +1,24 @@
-import { Link, Outlet } from 'react-router-dom'
+import { useLayoutEffect } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
 import MobileNavigation from './MobileNavigation.jsx'
 import Sidebar from './Sidebar.jsx'
 import '../styles/application.css'
 
 
 function AppLayout() {
+  const { pathname, search, hash } = useLocation()
+  const focused = /^\/programs\/(new|import|[^/]+\/(edit|share))$/.test(pathname)
+    || (pathname === '/settings' && (search || hash))
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
   return (
-    <div className="app-layout">
+    <div className={focused ? "app-layout focus-layout" : "app-layout"}>
       <Sidebar />
       <div className="app-content">
-        {import.meta.env.DEV && (
-          <Link className="dev-status-link" to="/dev-status">Dev status</Link>
-        )}
         <Outlet />
       </div>
-      <MobileNavigation />
+      {!focused && <MobileNavigation />}
     </div>
   )
 }

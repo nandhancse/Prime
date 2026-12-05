@@ -4,7 +4,7 @@ import { updateProfile } from '../api/profile.js'
 import PageHeader from '../components/PageHeader.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { displayWeight, storedWeight } from '../utils/format.js'
-import { editableWeight, hasBodyWeightGoal, profileWeight, splitOptions } from '../utils/profile.js'
+import { editableWeight, goalOptions, hasBodyWeightGoal, profileWeight, splitOptions } from '../utils/profile.js'
 
 
 function ProfilePage() {
@@ -24,6 +24,7 @@ function ProfilePage() {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   function change(event) {
     const { name, value } = event.target
@@ -45,6 +46,7 @@ function ProfilePage() {
       })
       updateUser(profile)
       setSaved(true)
+      setEditing(false)
     } catch (error) {
       setErrors(getApiErrors(error, 'Profile could not be saved.'))
     } finally {
@@ -52,9 +54,24 @@ function ProfilePage() {
     }
   }
 
+  if (!editing) return (
+    <main className="app-page narrow-page">
+      <PageHeader title="Your profile" description={user.display_name || user.username} />
+      {saved && <p className="status-banner success" role="status">Profile saved.</p>}
+      <dl className="profile-values">
+        <div><dt>Goal</dt><dd>{goalOptions.find(([value]) => value === form.primary_fitness_goal)?.[1]}</dd></div>
+        <div><dt>Experience</dt><dd>{form.training_experience[0].toUpperCase() + form.training_experience.slice(1)}</dd></div>
+        <div><dt>Height</dt><dd>{form.height_cm ? `${form.height_cm} cm` : '—'}</dd></div>
+        <div><dt>Weight</dt><dd>{form.current_weight_kg ? `${Number(form.current_weight_kg)} ${unit}` : '—'}</dd></div>
+        <div><dt>Training target</dt><dd>{form.weekly_workout_target} workouts a week</dd></div>
+      </dl>
+      <button type="button" className="button button-primary" onClick={() => { setSaved(false); setEditing(true) }}>Edit profile</button>
+    </main>
+  )
+
   return (
     <main className="app-page narrow-page">
-      <PageHeader title="Profile" />
+      <PageHeader title="Edit profile" />
       {saved && <p className="status-banner success">Profile saved.</p>}
       {errors.form && <p className="status-banner error">{errors.form}</p>}
       <form className="simple-form" onSubmit={submit}>

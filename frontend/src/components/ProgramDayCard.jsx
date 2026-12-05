@@ -4,8 +4,7 @@ import { changeOrderedItems } from '../utils/programBuilder.js'
 import { exerciseGroup, exerciseSlot, groups, plannedExercise, slots } from '../utils/presets.js'
 
 
-function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSeconds, repeatDay, onRetryLibrary, onExerciseCreated, onChange, onSwap, onMove, onRemove }) {
-  const [picker, setPicker] = useState(null)
+function ProgramDayCard({ day, index, exerciseLibrary, defaultRestSeconds, repeatDay, picker, setPicker, onRetryLibrary, onExerciseCreated, onChange, onSwap }) {
   const [both, setBoth] = useState(false)
   const [removed, setRemoved] = useState(null)
   const pickerPanel = useRef(null)
@@ -13,14 +12,7 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSec
   const repeatItem = picker?.slot && repeatDay?.exercises.find((item) => exerciseSlot(item) === picker.slot)
 
   useEffect(() => {
-    if (!picker) return undefined
-    if (picker.slot || picker.target) pickerPanel.current?.scrollIntoView({ block: 'nearest' })
-    function closeOnBack(event) {
-      event.preventDefault()
-      setPicker(null)
-    }
-    window.addEventListener('prime:native-back', closeOnBack)
-    return () => window.removeEventListener('prime:native-back', closeOnBack)
+    if (picker) pickerPanel.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
   }, [picker])
 
   function addExercise(exercise) {
@@ -81,22 +73,11 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSec
 
   return (
     <section className="program-day-card">
-      <div className="program-day-heading">
-        <div>
-          <span className="day-index">Day {index + 1}</span>
-          <strong>{day.name || 'Untitled workout day'}</strong>
-        </div>
-        <div className="reorder-actions">
-          <button type="button" onClick={() => onMove(day.localId, -1)} disabled={index === 0} aria-label="Move day up">↑</button>
-          <button type="button" onClick={() => onMove(day.localId, 1)} disabled={index === totalDays - 1} aria-label="Move day down">↓</button>
-          <button className="danger" type="button" onClick={() => onRemove(day.localId)}>Remove</button>
-        </div>
-      </div>
-
       {day.is_rest_day && <p className="inline-empty">Rest day. You can change this in Schedule.</p>}
 
       {!day.is_rest_day && (
         <div className="day-exercise-builder">
+          <div className="day-exercise-list" hidden={Boolean(picker)}>
           <details className="muscle-groups">
             <summary>Build by muscle group</summary>
             {Object.entries(groups).map(([group, groupSlots]) => {
@@ -131,7 +112,7 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSec
             <article className="planned-exercise" key={item.localId || item.id}>
               <div className="planned-exercise-heading">
                 <div>
-                  <span>{slots[exerciseSlot(item)]?.[0] || `Exercise ${exerciseIndex + 1}`}</span>
+                  <span>{slots[exerciseSlot(item)]?.[0]}</span>
                   <h3>{item.exercise.name}</h3>
                 </div>
                 <div className="reorder-actions">
@@ -141,7 +122,7 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSec
                   <button className="danger" type="button" onClick={() => removeExercise(exerciseIndex)}>Remove</button>
                 </div>
               </div>
-              <details className="exercise-targets" open={!item.slot_key}>
+              <details className="exercise-targets">
                 <summary>{item.target_sets} sets · {item.target_reps_min}–{item.target_reps_max} reps</summary>
                 <div className="exercise-target-grid">
                 <label><span>Sets</span><input type="number" min="1" inputMode="numeric" value={item.target_sets} onChange={(event) => updateExercise(exerciseIndex, 'target_sets', event.target.value)} /></label>
@@ -159,13 +140,14 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSec
               </details>
             </article>
           ))}
+          </div>
 
           {picker ? (
             <div className="selector-panel" ref={pickerPanel}>
               <div className="selector-panel-heading">
                 <div>
-                  <strong>{picker.slot ? slots[picker.slot]?.[0] : replacement ? 'Swap exercise' : 'Add exercises to ' + (day.name || `Day ${index + 1}`)}</strong>
-                  <span>{replacement ? 'Choose a replacement for future workouts.' : picker.slot ? 'Choose an exercise for this target.' : 'Tap as many exercises as you want. They are added immediately.'}</span>
+                  <strong>{picker.slot ? slots[picker.slot]?.[0] : replacement ? 'Swap exercise' : 'Add exercises'}</strong>
+                  <span>{replacement ? 'Choose a replacement for future workouts.' : picker.slot ? 'Choose an exercise for this target.' : `${day.exercises.length} added to ${day.name || `Day ${index + 1}`}. Choose more or tap Done.`}</span>
                 </div>
                 <button className="text-button" type="button" onClick={() => setPicker(null)}>Done</button>
               </div>
@@ -186,7 +168,7 @@ function ProgramDayCard({ day, index, totalDays, exerciseLibrary, defaultRestSec
           ) : (
             <button className="add-block-button" type="button" onClick={() => openPicker()}>+ Add exercises to {day.name || `Day ${index + 1}`}</button>
           )}
-          {!day.exercises.length && !picker && <button className="text-button" type="button" onClick={() => onChange({ ...day, is_rest_day: true })}>Make this a rest day</button>}
+          {!day.exercises.length && !picker && <button className="text-button" type="button" onClick={() => onChange({ ...day, is_rest_day: true, repeatOn: '' })}>Make this a rest day</button>}
         </div>
       )}
     </section>

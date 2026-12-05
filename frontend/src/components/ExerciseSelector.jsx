@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { getApiMessage } from '../api/errors.js'
 import { createExercise, getEquipment, getMuscleGroups } from '../api/exercises.js'
 import { filterExercises } from '../utils/programBuilder.js'
@@ -9,17 +10,19 @@ import LoadingSpinner from './LoadingSpinner.jsx'
 function ExerciseSelector({ library, excludedIds, onRetry, onSelect, onCreated, selection }) {
   const [search, setSearch] = useState('')
   const [showAll, setShowAll] = useState(false)
+  const [muscleFilter, setMuscleFilter] = useState('')
   const [customOpen, setCustomOpen] = useState(false)
   const { exercises, loading, error } = library
+  const groups = useMemo(() => [...new Set(exercises.map((exercise) => exercise.primary_muscle?.name).filter(Boolean))].sort(), [exercises])
   const filtered = useMemo(
     () => filterExercises(
       selection && !showAll
         ? exercises.filter((exercise) => selection[2].includes(exercise.name)
           || (exercise.is_custom && exercise.primary_muscle?.name === selection[1]))
-        : exercises,
+        : exercises.filter((exercise) => !muscleFilter || exercise.primary_muscle?.name === muscleFilter),
       excludedIds, search,
     ),
-    [excludedIds, exercises, search, selection, showAll],
+    [excludedIds, exercises, muscleFilter, search, selection, showAll],
   )
 
   if (loading) return <LoadingSpinner label="Loading exercises..." />
@@ -33,14 +36,21 @@ function ExerciseSelector({ library, excludedIds, onRetry, onSelect, onCreated, 
       {selection && <button className="text-button" type="button" onClick={() => setShowAll((value) => !value)}>
         {showAll ? 'Show suggested exercises' : 'Browse full library'}
       </button>}
+      {(!selection || showAll) && <label>
+        <span>Filter by muscle</span>
+        <select aria-label="Filter by muscle" value={muscleFilter} onChange={(event) => setMuscleFilter(event.target.value)}>
+          <option value="">All muscle groups</option>
+          {groups.map((group) => <option key={group}>{group}</option>)}
+        </select>
+      </label>}
       <div className="selector-results">
         {filtered.map((exercise) => (
           <button key={exercise.id} type="button" onClick={() => onSelect(exercise)}>
-            <strong>{exercise.name}</strong>
-            <span>{exercise.primary_muscle?.name || 'Muscle'} · {exercise.equipment?.name || 'Equipment'}</span>
+            <span><strong>{exercise.name}</strong><small>{exercise.primary_muscle?.name || 'Muscle'} · {exercise.equipment?.name || 'Equipment'}</small></span>
+            <Plus size={18} aria-hidden="true" />
           </button>
         ))}
-        {filtered.length === 0 && <p>{search.trim() ? 'No unassigned exercises match your search.' : selection ? 'No suggested exercises available.' : exercises.length ? 'All available exercises are already on this day.' : 'The exercise library is empty.'}</p>}
+        {filtered.length === 0 && <p>{!exercises.length ? 'The exercise library is empty.' : search.trim() ? 'No unassigned exercises match your search.' : muscleFilter && (!selection || showAll) ? `No unassigned exercises for ${muscleFilter}.` : selection && !showAll ? 'No suggested exercises available.' : 'All available exercises are already on this day.'}</p>}
       </div>
       {onCreated && !customOpen && <button type="button" className="button button-secondary" onClick={() => setCustomOpen(true)}>+ Custom exercise</button>}
       {customOpen && <QuickExercise name={search} muscle={selection?.[1]} onCancel={() => setCustomOpen(false)} onSave={(exercise) => {

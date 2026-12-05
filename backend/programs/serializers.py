@@ -124,6 +124,7 @@ class ProgramDaySerializer(serializers.ModelSerializer):
             'name',
             'day_of_week',
             'day_of_week_display',
+            'repeat_from_weekday',
             'order',
             'is_rest_day',
             'exercises',
@@ -144,6 +145,10 @@ class ProgramDaySerializer(serializers.ModelSerializer):
             getattr(self.instance, 'is_rest_day', False),
         )
         exercises = attrs.get('exercises')
+        repeat_from = attrs.get('repeat_from_weekday')
+        weekday = attrs.get('day_of_week', getattr(self.instance, 'day_of_week', None))
+        if repeat_from and (is_rest_day or not weekday or weekday in (repeat_from, ProgramDay.DayOfWeek.FLEXIBLE)):
+            raise serializers.ValidationError({'repeat_from_weekday': 'A repeat needs two different scheduled workout days.'})
         if exercises is None and self.instance and is_rest_day and self.instance.exercises.exists():
             raise serializers.ValidationError({'exercises': 'Remove the exercises before making this a rest day.'})
         if is_rest_day and exercises:
@@ -240,6 +245,17 @@ class WorkoutProgramSerializer(serializers.ModelSerializer):
         orders = [day.get('order', index) for index, day in enumerate(days)]
         if len(orders) != len(set(orders)):
             raise serializers.ValidationError('Workout day order values must be unique.')
+        repeated_sources = set()
+        for repeat in days:
+            repeat_from = repeat.get('repeat_from_weekday')
+            if not repeat_from:
+                continue
+            sources = [day for day in days if day.get('day_of_week') == repeat_from]
+            destinations = [day for day in days if day.get('day_of_week') == repeat['day_of_week']]
+            if (len(sources) != 1 or len(destinations) != 1 or repeat_from in repeated_sources
+                    or sources[0].get('is_rest_day') or sources[0].get('repeat_from_weekday')):
+                raise serializers.ValidationError('Choose one scheduled workout to repeat on one other weekday.')
+            repeated_sources.add(repeat_from)
         return days
 
     @transaction.atomic

@@ -122,6 +122,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .day-setup-list article { border: 0; border-radius: 0; padding: 0; background: transparent; }
 .schedule-fields { display: grid; gap: .75rem; padding: .8rem 0 1.15rem; }
 .schedule-fields > label, .builder-review > label:not(.switch-row) { display: grid; gap: .35rem; }
+.repeat-week-option { display: grid; gap: .4rem; }
+.repeat-week-option p, .schedule-fields > label > small { margin: 0; color: var(--text-secondary); font-size: .85rem; }
 .schedule-row[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .workout-day-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: .45rem; padding: .15rem .1rem .45rem; }
 .workout-day-tabs button { min-width: 0; max-width: 11rem; white-space: normal; }

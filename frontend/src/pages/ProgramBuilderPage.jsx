@@ -8,7 +8,7 @@ import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import ProgramDayCard from '../components/ProgramDayCard.jsx'
 import { useAuth } from '../context/useAuth.js'
-import { changeOrderedItems, expandRepeatDays, repeatOptions, selectedDay } from '../utils/programBuilder.js'
+import { changeOrderedItems, compactRepeatDays, expandRepeatDays, repeatOptions, repeatThreeWorkouts, selectedDay, setRepeatDay } from '../utils/programBuilder.js'
 import { presetProgram, presets, swapExercise, weekdays } from '../utils/presets.js'
 
 
@@ -20,6 +20,7 @@ const initialProgram = {
 }
 
 const weekdayLabel = (day) => day[0].toUpperCase() + day.slice(1)
+const exerciseCountLabel = (day) => `${day.exercises.length} exercise${day.exercises.length === 1 ? '' : 's'}`
 
 const stepTitles = {
   1: 'Choose a starting point',
@@ -29,18 +30,16 @@ const stepTitles = {
 }
 
 function normalizeProgram(program) {
-  return {
-    ...program,
-    days: program.days.map((day) => ({
-      ...day,
+  const days = program.days.map((day) => ({
+    ...day,
+    localId: crypto.randomUUID(),
+    exercises: day.exercises.map((item) => ({
+      ...item,
       localId: crypto.randomUUID(),
-      exercises: day.exercises.map((item) => ({
-        ...item,
-        localId: crypto.randomUUID(),
-        exercise_id: item.exercise.id,
-      })),
+      exercise_id: item.exercise.id,
     })),
-  }
+  }))
+  return { ...program, days: compactRepeatDays(days) }
 }
 
 function ProgramBuilderPage() {
@@ -72,11 +71,8 @@ function ProgramBuilder({ programId }) {
   const activeDayIndex = program.days.indexOf(activeDay)
   const navigate = useNavigate()
   const scheduledDays = expandRepeatDays(program.days)
-  const repeatWeek = program.days.filter((day) => !day.is_rest_day)
-  const canRepeatWeek = repeatWeek.length === 3 && weekdays.slice(0, 3).every((weekday, index) => {
-    const source = repeatWeek.find((day) => day.day_of_week === weekday)
-    return source && !source.repeatOn && repeatOptions(program.days, source, weekdays).includes(weekdays[index + 3])
-  })
+  const workoutCount = program.days.filter((day) => !day.is_rest_day).length
+  const repeatedWeek = step === 2 && repeatThreeWorkouts(program.days)
   const weekdayIndex = weekdays.indexOf(activeDay?.day_of_week)
   const repeatDay = weekdayIndex >= 0 && weekdayIndex < 6
     ? program.days.find((day) => day.day_of_week === weekdays[(weekdayIndex + 3) % 6] && day.name === activeDay.name && !day.is_rest_day)
@@ -219,13 +215,6 @@ function ProgramBuilder({ programId }) {
     }))
   }
 
-  function repeatFirstThree() {
-    setProgram((current) => ({ ...current, days: current.days.map((day) => {
-      const weekday = weekdays.indexOf(day.day_of_week)
-      return !day.is_rest_day && weekday >= 0 && weekday < 3 ? { ...day, repeatOn: weekdays[weekday + 3] } : day
-    }) }))
-  }
-
   function removeDay(id) {
     setProgram((current) => ({
       ...current,
@@ -269,6 +258,7 @@ function ProgramBuilder({ programId }) {
         id: day.id ?? null,
         name: day.name.trim(),
         day_of_week: day.day_of_week,
+        repeat_from_weekday: day.repeat_from_weekday,
         order: dayIndex,
         is_rest_day: day.is_rest_day,
         exercises: day.is_rest_day ? [] : day.exercises.map((item, exerciseIndex) => ({
@@ -381,7 +371,7 @@ function ProgramBuilder({ programId }) {
                 <div>
                   <h3>Your week</h3>
                   <p>{scheduledDays.length > program.days.length
-                    ? `${scheduledDays.length} days planned · ${repeatWeek.length} workouts to build`
+                    ? `${scheduledDays.length} days planned · ${workoutCount} workout${workoutCount === 1 ? '' : 's'} to edit`
                     : program.days.length ? `${program.days.length} day${program.days.length === 1 ? '' : 's'} added` : 'Nothing added yet'}</p>
                 </div>
                 <button className="button button-secondary button-small" type="button" onClick={addDay}>
@@ -389,9 +379,15 @@ function ProgramBuilder({ programId }) {
                 </button>
               </div>
 
-              {canRepeatWeek && <button type="button" className="button button-secondary repeat-week-button" onClick={repeatFirstThree}>
-                <Repeat2 size={17} aria-hidden="true" /> Repeat Monday–Wednesday on Thursday–Saturday
-              </button>}
+              {repeatedWeek && <div className="repeat-week-option">
+                <button type="button" className="button button-secondary repeat-week-button" onClick={() => {
+                  setProgram((current) => ({ ...current, days: repeatedWeek }))
+                  setScheduleDayId(null)
+                }}>
+                  <Repeat2 size={17} aria-hidden="true" /> Repeat 3 workouts across 6 days
+                </button>
+                <p>Monday + Thursday, Tuesday + Friday, Wednesday + Saturday.</p>
+              </div>}
 
               {program.days.length === 0 && (
                 <button className="add-day-empty" type="button" onClick={addDay}>
@@ -406,7 +402,7 @@ function ProgramBuilder({ programId }) {
                   <article key={day.localId || day.id}>
                     <button type="button" className="schedule-row" aria-expanded={scheduleDayId === day.localId}
                       onClick={() => setScheduleDayId(scheduleDayId === day.localId ? null : day.localId)}>
-                      <span><strong>{day.name || 'Untitled day'}</strong><small>{weekdayLabel(day.day_of_week)}{day.repeatOn ? ` + ${weekdayLabel(day.repeatOn)}` : ''} · {day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small></span>
+                      <span><strong>{day.name || 'Untitled day'}</strong><small>{weekdayLabel(day.day_of_week)}{day.repeatOn ? ` + ${weekdayLabel(day.repeatOn)}` : ''} · {day.is_rest_day ? 'Rest' : exerciseCountLabel(day)}</small></span>
                       <ChevronRight size={18} aria-hidden="true" />
                     </button>
                     <div className="schedule-fields" hidden={scheduleDayId !== day.localId}>
@@ -423,22 +419,27 @@ function ProgramBuilder({ programId }) {
                       <select
                         aria-label="Schedule"
                         value={day.day_of_week}
-                        onChange={(event) => {
-                          const weekday = event.target.value
-                          updateDay(day.localId, { ...day, day_of_week: weekday, repeatOn: weekday === day.repeatOn ? '' : day.repeatOn })
-                        }}
+                        onChange={(event) => updateDay(day.localId, { ...day, day_of_week: event.target.value })}
                       >
                         {['flexible', ...weekdays].map((value) => (
-                          <option key={value} value={value} disabled={program.days.some((other) => other !== day && other.repeatOn === value)}>{weekdayLabel(value)}</option>
+                          <option key={value} value={value} disabled={value === day.repeatOn || (day.repeatOn && value === 'flexible')
+                            || program.days.some((other) => other !== day && (other.repeatOn === value
+                              || (other.day_of_week === value && (day.repeatOn || other.repeatOn))))}>{weekdayLabel(value)}</option>
                         ))}
                       </select>
                     </label>
                     {!day.is_rest_day && <label>
                       <span>Repeat this workout on</span>
-                      <select aria-label="Repeat this workout on" value={day.repeatOn || ''} onChange={(event) => updateDay(day.localId, { ...day, repeatOn: event.target.value })}>
-                        <option value="">No repeat day</option>
-                        {repeatOptions(program.days, day, weekdays).map((value) => <option key={value} value={value}>{weekdayLabel(value)}</option>)}
+                      <select aria-label="Repeat this workout on" value={day.repeatOn || ''} disabled={day.day_of_week === 'flexible'}
+                        onChange={(event) => {
+                          const weekday = event.target.value
+                          setProgram((current) => ({ ...current, days: setRepeatDay(current.days, day, weekday) }))
+                        }}>
+                        <option value="">{day.repeatOn ? 'Remove repeat day' : 'No repeat day'}</option>
+                        {repeatOptions(program.days, day).map((value) => <option key={value} value={value}>{weekdayLabel(value)}</option>)}
                       </select>
+                      {day.day_of_week === 'flexible' && <small>Choose a weekday to add a repeat.</small>}
+                      {day.repeatOn && <small>Edits to this workout apply on both days.</small>}
                     </label>}
                     <label className="switch-row compact-switch">
                       <span>
@@ -458,7 +459,7 @@ function ProgramBuilder({ programId }) {
                     <div className="reorder-actions">
                       <button type="button" disabled={index === 0} onClick={() => moveDay(day.localId, -1)}>Move up</button>
                       <button type="button" disabled={index === program.days.length - 1} onClick={() => moveDay(day.localId, 1)}>Move down</button>
-                      <button className="danger" type="button" onClick={() => removeDay(day.localId)}>Remove</button>
+                      <button className="danger" type="button" onClick={() => removeDay(day.localId)}>{day.repeatOn ? 'Remove both days' : 'Remove'}</button>
                     </div>
                     </div>
                   </article>
@@ -482,7 +483,7 @@ function ProgramBuilder({ programId }) {
                     <span>{day.name || `Day ${index + 1}`}</span>
                     <small>{day.day_of_week !== 'flexible' && <>{weekdayLabel(day.day_of_week).slice(0, 3)}{day.repeatOn ? ` + ${weekdayLabel(day.repeatOn).slice(0, 3)}` : ''} · </>}
                       {day.day_of_week === 'flexible' && day.repeatOn && <>{weekdayLabel(day.repeatOn).slice(0, 3)} repeat · </>}
-                      {day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small>
+                      {day.is_rest_day ? 'Rest' : exerciseCountLabel(day)}</small>
                   </button>
                 ))}
               </div>
@@ -522,7 +523,7 @@ function ProgramBuilder({ programId }) {
                 {program.days.map((day) => (
                   <button type="button" key={day.localId} onClick={() => day.is_rest_day ? showStep(2) : openWorkout(day, 4)}>
                     <span>{day.name}<small>{weekdayLabel(day.day_of_week)}{day.repeatOn ? ` + ${weekdayLabel(day.repeatOn)}` : ''}</small></span>
-                    <small>{day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small>
+                    <small>{day.is_rest_day ? 'Rest' : exerciseCountLabel(day)}</small>
                     <ChevronRight size={18} aria-hidden="true" />
                   </button>
                 ))}

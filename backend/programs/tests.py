@@ -7,6 +7,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from exercises.models import Equipment, Exercise, MuscleGroup
+from tracking.workout_calendar import scheduled_days
 from workouts.models import WorkoutSession
 from .models import ProgramShare, WorkoutProgram
 
@@ -61,6 +62,40 @@ class ProgramApiTests(APITestCase):
         self.assertEqual(response.data['days'][0]['exercises'][0]['target_sets'], 3)
         self.assertEqual(WorkoutProgram.objects.get().user, self.user)
 
+    def test_repeat_keeps_distinct_scheduled_days_and_existing_exercise_ids(self):
+        payload = self.program_payload()
+        monday = payload['days'][0]
+        thursday = {**monday, 'day_of_week': 'thursday', 'repeat_from_weekday': 'monday', 'order': 1}
+        payload['days'].append(thursday)
+        created = self.client.post(reverse('program-list'), payload, format='json')
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED, created.data)
+        url = reverse('program-detail', args=[created.data['id']])
+        original = self.client.get(url).data['days']
+        self.assertEqual([day['repeat_from_weekday'] for day in original], ['', 'monday'])
+
+        for day, saved in zip(payload['days'], original):
+            day['id'] = saved['id']
+            day['exercises'] = [{**monday['exercises'][0], 'id': saved['exercises'][0]['id'], 'target_sets': 5}]
+        updated = self.client.put(url, payload, format='json')
+        self.assertEqual(updated.status_code, status.HTTP_200_OK, updated.data)
+        for old, new in zip(original, updated.data['days']):
+            self.assertEqual(new['id'], old['id'])
+            self.assertEqual(new['exercises'][0]['id'], old['exercises'][0]['id'])
+            self.assertEqual(new['exercises'][0]['target_sets'], 5)
+        program = WorkoutProgram.objects.get(pk=created.data['id'])
+        self.assertEqual([(day['weekday'], day['id']) for day in scheduled_days(program)],
+                         [(day['day_of_week'], day['id']) for day in original])
+
+    def test_repeat_requires_one_distinct_scheduled_source(self):
+        payload = self.program_payload()
+        monday = payload['days'][0]
+        for source in ('tuesday', 'thursday', 'flexible'):
+            with self.subTest(source=source):
+                payload['days'] = [monday, {**monday, 'day_of_week': 'thursday', 'repeat_from_weekday': source, 'order': 1}]
+                response = self.client.post(reverse('program-list'), payload, format='json')
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+        self.assertFalse(WorkoutProgram.objects.filter(user=self.user).exists())
+
     def test_user_cannot_access_another_users_program(self):
         program = WorkoutProgram.objects.create(user=self.other_user, name='Private')
         response = self.client.get(reverse('program-detail', args=[program.id]))
@@ -75,7 +110,7 @@ class ProgramApiTests(APITestCase):
         payload = self.program_payload()
         original_item = payload['days'][0]['exercises'][0]
         original_item.update(exercise_id=custom.pk, notes='private note')
-        payload['days'].append({**payload['days'][0], 'day_of_week': 'thursday', 'order': 1})
+        payload['days'].append({**payload['days'][0], 'day_of_week': 'thursday', 'repeat_from_weekday': 'monday', 'order': 1})
         source = self.client.post(reverse('program-list'), payload, format='json').data
         share_url = reverse('program-share', args=[source['id']])
         first_code = self.client.post(share_url).data['code']
@@ -105,6 +140,7 @@ class ProgramApiTests(APITestCase):
         self.assertEqual(result.data['name'], 'Push Pull (2)')
         self.assertEqual(result.data['description'], '')
         self.assertFalse(result.data['is_active'])
+        self.assertEqual([day['repeat_from_weekday'] for day in result.data['days']], ['', 'monday'])
         active.refresh_from_db()
         self.assertTrue(active.is_active)
         self.assertNotEqual(result.data['days'][0]['id'], source['days'][0]['id'])

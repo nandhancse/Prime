@@ -199,7 +199,7 @@ function ExercisesPage() {
         title="Exercises"
         actions={(
           <button className="button button-primary" type="button" onClick={openCreateForm} disabled={!muscleGroups.length || !equipment.length}>
-            + Custom
+            Create exercise
           </button>
         )}
       />
@@ -306,6 +306,9 @@ function ExercisesPage() {
                   {formErrors.equipment_id && <small className="field-error">{formErrors.equipment_id}</small>}
                 </label>
               </div>
+              <details className="prime-disclosure">
+                <summary>More details</summary>
+                <div className="schedule-fields">
               <label>
                 <span>How do you log this exercise?</span>
                 <select name="load_type" value={formData.load_type} onChange={updateForm}>
@@ -331,6 +334,8 @@ function ExercisesPage() {
                 <span>Instructions</span>
                 <textarea name="instructions" rows="4" value={formData.instructions} onChange={updateForm} />
               </label>
+                </div>
+              </details>
               <div className="modal-actions">
                 <button className="button button-secondary" type="button" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</button>
                 <button className="button button-primary" type="submit" disabled={submitting}>{submitting ? 'Saving...' : 'Save exercise'}</button>

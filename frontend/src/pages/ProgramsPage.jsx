@@ -1,3 +1,4 @@
+import { ChevronRight, Link2, Plus } from 'lucide-react'
 import { getApiMessage } from '../api/errors.js'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -53,11 +54,10 @@ function ProgramsPage() {
     <main className="app-page">
       <PageHeader
         title="Programs"
-        actions={<>
-          <Link className="button button-secondary button-small" to="/programs/import"><Link2 size={17} aria-hidden="true" /> Use share code</Link>
-          <Link className="button button-primary button-small" to="/programs/new"><Plus size={17} aria-hidden="true" /> New Program</Link>
-        </>}
+        actions={<Link className="button button-primary" to="/programs/new"><Plus size={17} aria-hidden="true" /> Create program</Link>}
       />
+
+      <nav className="prime-list" aria-label="Import program"><Link to="/programs/import"><Link2 size={17} aria-hidden="true" /><span>Use share code</span><ChevronRight size={17} aria-hidden="true" /></Link></nav>
 
       {message && <p className="status-banner success" role="status">{message}</p>}
       <ErrorMessage message={error} onRetry={reload} />
@@ -69,7 +69,7 @@ function ProgramsPage() {
           title="No program yet."
           message="Create your first one."
         >
-          <Link className="button button-primary" to="/programs/new">Create your first program</Link>
+
         </EmptyState>
       ) : (
         <section className="program-grid">
@@ -98,4 +98,3 @@ function ProgramsPage() {
 }
 
 export default ProgramsPage
-import { Link2, Plus } from 'lucide-react'

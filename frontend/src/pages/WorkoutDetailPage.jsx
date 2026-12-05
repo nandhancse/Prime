@@ -41,14 +41,16 @@ function WorkoutDetail({ sessionId }) {
     setLoadAttempt((attempt) => attempt + 1)
   }
 
+  const justCompleted = location.state?.justCompleted
+
   if (loading) return <main className="app-page"><LoadingSpinner label="Loading workout details..." /></main>
 
   return (
     <main className="app-page">
       <PageHeader
-        title={workout?.name || 'Workout details'}
+        title={justCompleted && workout ? `${workout.name} complete` : workout?.name || 'Workout details'}
         description={workout ? `${formatDate(workout.started_at)} · ${formatDuration(workout.duration_seconds)}` : ''}
-        actions={<Link className="button button-secondary" to="/history">Back to History</Link>}
+        actions={!justCompleted && <Link className="button button-secondary" to="/history">Back to History</Link>}
       />
       {location.state?.message && <p className="status-banner success" role="status">{location.state.message}</p>}
       <ErrorMessage message={error} onRetry={reload} />
@@ -56,16 +58,22 @@ function WorkoutDetail({ sessionId }) {
       {workout && (
         <>
           <section className="workout-summary-grid compact-summary">
-            <div><span>Volume</span><strong>{formatVolume(workout.total_volume, unit)}</strong></div>
+            <div><span>Total volume</span><strong>{formatVolume(workout.total_volume, unit)}</strong></div>
             <div><span>Completed sets</span><strong>{workout.completed_sets_count}</strong></div>
           </section>
+          {justCompleted && <div className="saved-workout-actions">
+            <p className="session-confirmation" role="status">Workout saved to your history and progress.</p>
+            <Link className="button button-primary" to="/dashboard" replace>Back to Home</Link>
+            <a className="button button-secondary" href="#saved-exercises">View workout</a>
+          </div>}
           {workout.notes && <section className="workout-notes"><span>Workout notes</span><p>{workout.notes}</p></section>}
-          <div className="history-exercise-stack">
+          <div className="history-exercise-stack" id="saved-exercises">
             {workout.exercises.map((exercise) => (
-              <section className="history-exercise-card" key={exercise.id}>
-                <div><h2>{exercise.exercise_name}</h2>{exercise.notes && <p>{exercise.notes}</p>}</div>
+              <details className="history-exercise-card" key={exercise.id}>
+                <summary>{exercise.exercise_name} · {exercise.sets.filter((item) => item.is_completed).length} sets</summary>
+                {exercise.notes && <p>{exercise.notes}</p>}
                 <div className="history-set-lines">{exercise.sets.map((workoutSet) => <span className={workoutSet.is_completed ? 'completed' : ''} key={workoutSet.id}>{workoutSet.is_completed ? `${displayWeight(workoutSet.weight, unit).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit} × ${workoutSet.reps}` : `Set ${workoutSet.set_number} incomplete`}</span>)}</div>
-              </section>
+              </details>
             ))}
           </div>
         </>

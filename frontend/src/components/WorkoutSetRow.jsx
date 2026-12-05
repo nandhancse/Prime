@@ -5,7 +5,7 @@ import { displayWeight } from '../utils/format.js'
 import { draftPayload, readSetDraft, storeSetDraft } from '../utils/workoutDraft.js'
 
 
-function WorkoutSetRow({ workoutSet, draftKey, unit, loadLabel, restSeconds, registerSave, onSave, onCompleted, onRequestRemove, disabled }) {
+function WorkoutSetRow({ workoutSet, setCount, draftKey, unit, loadLabel, restSeconds, registerSave, onSave, onCompleted, onRequestRemove, disabled, focused = false, hidden = false }) {
   const [inputs, setInputs] = useState(() => readSetDraft(draftKey) || {
     weight: String(Number(displayWeight(workoutSet.weight, unit).toFixed(2))),
     reps: String(workoutSet.reps),
@@ -50,7 +50,7 @@ function WorkoutSetRow({ workoutSet, draftKey, unit, loadLabel, restSeconds, reg
           throw error
         }
         setStatus('Saved')
-        if (completionChanged && completion) onCompleted(restSeconds)
+        if (completionChanged && changes.is_completed === true) onCompleted(restSeconds, workoutSet.id)
       }
       if (localStorage.getItem(draftKey) === snapshot) {
         storeSetDraft(draftKey, null).catch(() => setStatus('Set saved. The offline copy could not be cleared.'))
@@ -87,8 +87,8 @@ function WorkoutSetRow({ workoutSet, draftKey, unit, loadLabel, restSeconds, reg
   }
 
   return (
-    <div className={workoutSet.is_completed ? 'workout-set-row completed' : 'workout-set-row'}>
-      <span className="set-number">{workoutSet.set_number}</span>
+    <div hidden={hidden} className={`workout-set-row${workoutSet.is_completed ? ' completed' : ''}${focused ? ' focused-set' : ''}`}>
+      <span className="set-number">{focused ? `Set ${workoutSet.set_number} of ${setCount}` : workoutSet.set_number}</span>
       <label>
         <span>{loadLabel || unit.toUpperCase()}</span>
         <input type="number" min="0" step="0.01" inputMode="decimal" value={inputs.weight} disabled={disabled} onChange={(event) => updateInput('weight', event.target.value)} onBlur={saveOnBlur} />
@@ -97,8 +97,9 @@ function WorkoutSetRow({ workoutSet, draftKey, unit, loadLabel, restSeconds, reg
         <span>Reps</span>
         <input type="number" min="0" inputMode="numeric" value={inputs.reps} disabled={disabled} onChange={(event) => updateInput('reps', event.target.value)} onBlur={saveOnBlur} />
       </label>
+      {focused && restSeconds > 0 && <p className="set-rest-label">Rest after set · {restSeconds} sec</p>}
       <button className={workoutSet.is_completed ? 'set-complete-button checked' : 'set-complete-button'} type="button" disabled={disabled} onClick={toggleComplete}>
-        {workoutSet.is_completed ? <Check size={20} aria-label="Completed" /> : <Circle size={20} aria-label="Complete set" />}
+        {focused ? 'Complete set' : workoutSet.is_completed ? <Check size={20} aria-label="Completed" /> : <Circle size={20} aria-label="Complete set" />}
       </button>
       {workoutSet.is_extra && !workoutSet.is_completed && <button className="set-remove-button" type="button" disabled={disabled} aria-label={`Remove set ${workoutSet.set_number}`} onClick={() => onRequestRemove(workoutSet)}><Trash2 size={18} /></button>}
       {status && <small className={!['Saving...', 'Saved'].includes(status) ? 'save-error' : ''} aria-live="polite">{status}</small>}

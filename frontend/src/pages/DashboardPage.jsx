@@ -1,18 +1,29 @@
 import { Capacitor } from '@capacitor/core'
-import { Bell, CalendarDays, Flame, Scale, Trophy } from 'lucide-react'
+import { ArrowRight, Bell, CalendarDays, ChevronRight, Dumbbell, Flame, Scale, Trophy } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getDashboardAnalytics } from '../api/analytics.js'
 import { getApiMessage } from '../api/errors.js'
-import { changeTodaySkip } from '../api/progress.js'
+import { changeTodaySkip, getWorkoutCalendar } from '../api/progress.js'
 import { startWorkout } from '../api/workouts.js'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import { useAuth } from '../context/useAuth.js'
-import { formatDate, formatDuration, formatWeight } from '../utils/format.js'
+import { formatDate, formatDuration, formatWeight, localDateValue } from '../utils/format.js'
 import { recordTitle, recordValue } from '../utils/progress.js'
 import { nextWorkoutDay } from '../utils/workoutDraft.js'
 
+
+function currentWeek() {
+  const first = new Date()
+  first.setHours(12, 0, 0, 0)
+  first.setDate(first.getDate() - (first.getDay() + 6) % 7)
+  return Array.from({ length: 7 }, (_, offset) => {
+    const date = new Date(first)
+    date.setDate(first.getDate() + offset)
+    return { date, key: localDateValue(date) }
+  })
+}
 
 function DashboardPage() {
   const { user } = useAuth()
@@ -22,6 +33,7 @@ function DashboardPage() {
   const [changingSkip, setChangingSkip] = useState(false)
   const pendingStart = useRef(false)
   const [error, setError] = useState('')
+  const [weekStatuses, setWeekStatuses] = useState(null)
   const navigate = useNavigate()
 
   const load = useCallback(async () => {
@@ -42,6 +54,18 @@ function DashboardPage() {
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [load])
+
+  useEffect(() => {
+    if (!data) return undefined
+    const request = new AbortController()
+    const months = [...new Set(currentWeek().map(({ key }) => key.slice(0, 7)))]
+    Promise.all(months.map((month) => getWorkoutCalendar(month, request.signal))).then((results) => {
+      if (!request.signal.aborted) setWeekStatuses(new Map(results.flatMap((month) => month.days.map((day) => [day.date, day.status]))))
+    }).catch(() => {
+      if (!request.signal.aborted) setWeekStatuses(null)
+    })
+    return () => request.abort()
+  }, [data])
 
   function reload() {
     setLoading(true)
@@ -113,62 +137,42 @@ function DashboardPage() {
   const body = data?.progress_summary?.body
   const record = data?.progress_summary?.recent_records?.[0]
   const streak = summary?.current_streak || 0
+  const exerciseCount = days.find((day) => day.id === todayId)?.exercises.length
 
   return (
     <main className="app-page home-page">
-      <header className="home-greeting">
-        <h1>Hi, {summary?.display_name || user.display_name || user.username}</h1>
-        <p>Ready to train?</p>
+      <header className="prime-topline"><strong>PRime</strong>
+        <time dateTime={localDateValue()}>{new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date())}</time>
       </header>
 
       <ErrorMessage message={error} onRetry={reload} />
 
       {data && <>
-        {showSummary ? <section className="home-program-card today-summary">
-          <div>
-            <span>Today</span>
+        <section className="today-workout" aria-labelledby="today-workout">
+          <h1 id="today-workout">Today’s workout</h1>
+          {showSummary ? <>
             <h2>{todayStatus === 'completed' ? 'Workout complete' : todayStatus === 'skipped' ? 'Workout skipped' : rest ? 'Rest day' : 'No workout scheduled'}</h2>
-            <p>{todayInactive ? today?.name : nextDay ? 'Next · ' + nextDay.name : ''}</p>
-          </div>
-          {todayStatus === 'skipped'
-            ? <button className="button button-secondary button-small" disabled={changingSkip} type="button" onClick={() => skip(false)}>Undo skip</button>
-            : <Link className="button button-secondary button-small" to="/progress?view=calendar"><CalendarDays size={17} aria-hidden="true" /> Calendar</Link>}
-        </section> : <button className="home-primary-action" type="button" onClick={start} disabled={starting || changingSkip}>
-          <span>
-            {data?.active_workout
-              ? 'Workout in progress'
-              : needsProgramSetup
-                ? 'First-time setup'
-                : today?.plan?.name || nextDay?.name || 'Choose your next session'}
-          </span>
-          <strong>
-            {starting
-              ? 'Starting...'
-              : data?.active_workout
-                ? 'Resume workout'
-                : needsProgramSetup
-                  ? data.has_programs ? 'Choose a program' : 'Create program'
-                  : todayStatus === 'scheduled' ? 'Start today’s workout' : todayId ? 'Start workout' : 'View your program'}
-          </strong>
-        </button>}
-        {!data.active_workout && todayStatus === 'scheduled' && <div className="today-actions">
-          <Link className="button button-secondary button-small" to="/progress?view=calendar"><CalendarDays size={17} aria-hidden="true" /> Calendar</Link>
-          {Capacitor.getPlatform() === 'android' && <Link className="button button-secondary button-small" to="/settings#workout-reminders">
-            <Bell size={17} aria-hidden="true" /> Set reminder
-          </Link>}
-          <button className="button button-secondary button-small" type="button" disabled={changingSkip || starting} onClick={() => skip(true)}>Skip today’s workout</button>
-        </div>}
-
-        {data.active_program && (
-          <section className="home-program-card">
-            <div>
-              <span>Active program</span>
-              <h2>{data.active_program.name}</h2>
-              {nextDay ? <p>Next · {nextDay.name}</p> : <p>Add a workout day with exercises.</p>}
+            {(todayInactive ? today?.name : nextDay?.name) && <p>{todayInactive ? today.name : `Next · ${nextDay.name}`}</p>}
+            {todayStatus === 'skipped' && <button className="button button-secondary" disabled={changingSkip} type="button" onClick={() => skip(false)}>Undo skip</button>}
+            {rest && todayStatus !== 'skipped' && <Link className="button button-secondary" to="/workout">Choose a workout</Link>}
+          </> : <>
+            <h2>{data.active_workout?.name || today?.plan?.name || nextDay?.name || 'Set up your training'}</h2>
+            {exerciseCount > 0 && <p>{exerciseCount} {exerciseCount === 1 ? 'exercise' : 'exercises'}</p>}
+            <button className="button button-primary home-primary-action" type="button" onClick={start} disabled={starting || changingSkip}>
+              {starting ? 'Starting…' : data.active_workout ? 'Resume workout'
+                : needsProgramSetup ? data.has_programs ? 'Choose a program' : 'Create program'
+                  : todayId ? 'Start workout' : 'View your program'}
+              <ArrowRight size={20} aria-hidden="true" />
+            </button>
+          </>}
+          {!data.active_workout && todayStatus === 'scheduled' && !todayInactive && <details className="prime-disclosure today-options">
+            <summary>Workout options</summary>
+            <div className="prime-list">
+              {Capacitor.getPlatform() === 'android' && <Link to="/settings#workout-reminders"><Bell size={17} aria-hidden="true" /> Set reminder</Link>}
+              <button type="button" disabled={changingSkip || starting} onClick={() => skip(true)}>Skip today’s workout</button>
             </div>
-            <Link className="button button-secondary button-small" to={'/programs/' + data.active_program.id}>View</Link>
-          </section>
-        )}
+          </details>}
+        </section>
 
         <section className="weekly-progress">
           <div><span>This week</span><strong>{weeklyDone} / {weeklyTarget} workouts</strong></div>
@@ -177,6 +181,17 @@ function DashboardPage() {
           </div>
         </section>
 
+        <div className="prime-list home-links">
+          <Link to="/progress?view=calendar"><CalendarDays size={19} aria-hidden="true" /><span>Training calendar</span><ChevronRight size={17} aria-hidden="true" /></Link>
+          {data.active_program && <Link to={'/programs/' + data.active_program.id}><Dumbbell size={19} aria-hidden="true" /><span>Your program<small>{data.active_program.name}</small></span><ChevronRight size={17} aria-hidden="true" /></Link>}
+        </div>
+        {weekStatuses && <Link className="home-week" aria-label="Open training calendar" to="/progress?view=calendar">
+          {currentWeek().map(({ date, key }) => <span key={key} className={weekStatuses.get(key) || ''} aria-current={key === localDateValue() ? 'date' : undefined}>
+            <small>{date.toLocaleDateString(undefined, { weekday: 'short' })}</small><strong>{date.getDate()}</strong>
+          </span>)}
+        </Link>}
+        <details className="prime-disclosure home-history">
+          <summary>Recent progress</summary>
         <section className="home-stats" aria-label="Progress summary">
           <div><Flame size={20} aria-hidden="true" /><strong>{streak} {streak === 1 ? 'day' : 'days'}</strong><span>Streak</span></div>
           <div><Trophy size={20} aria-hidden="true" /><strong>Lv. {summary?.xp?.current_level || 1}</strong><span>{(summary?.xp?.total_xp || 0).toLocaleString()} XP</span></div>
@@ -206,6 +221,7 @@ function DashboardPage() {
             <p className="inline-empty">No workouts yet.</p>
           )}
         </section>
+        </details>
       </>}
     </main>
   )

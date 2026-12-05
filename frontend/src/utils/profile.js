@@ -1,5 +1,12 @@
 import { displayWeight, storedWeight } from './format.js'
 
+export const goalOptions = [
+  ['muscle_gain', 'Build muscle'],
+  ['strength', 'Get stronger'],
+  ['fat_loss', 'Lose fat'],
+  ['general_fitness', 'General fitness'],
+]
+
 export const splitOptions = [
   ['none', 'No current split', 'I want to build one in PRime'],
   ['push_pull_legs', 'Push / Pull / Legs', 'Push, pull and leg-focused sessions'],

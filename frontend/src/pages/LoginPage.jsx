@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { getApiErrors } from '../api/errors.js'
@@ -60,15 +61,14 @@ function LoginPage() {
     <div className="auth-page">
       <main className="auth-main">
         <section className="auth-card" aria-labelledby="login-heading">
-          <Link className="auth-brand" to="/" aria-label="PRime home">
-            <span className="auth-brand-mark" aria-hidden="true">R</span>
+          <Link className="auth-brand" to="/" aria-label="Back to PRime welcome">
+            <ArrowLeft size={20} aria-hidden="true" />
             <span>PRime</span>
           </Link>
 
           <div className="auth-copy">
-            <p className="auth-kicker">Welcome back</p>
-            <h1 className="auth-title" id="login-heading">Ready when you are.</h1>
-            <p className="auth-subtitle">Sign in and continue your training.</p>
+            <h1 className="auth-title" id="login-heading">Welcome back</h1>
+            <p className="auth-subtitle">Sign in to continue your training.</p>
           </div>
 
           {location.state?.message && (
@@ -76,6 +76,13 @@ function LoginPage() {
           )}
           {errors.form && (
             <p className="form-message error" role="alert">{errors.form}</p>
+          )}
+
+          {googleEnabled && (
+            <div className="auth-social">
+              <GoogleLoginButton disabled={submitting || loading} onError={(message) => setErrors((current) => ({ ...current, form: message }))} />
+              <div className="auth-divider"><span>or sign in with username</span></div>
+            </div>
           )}
 
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -108,15 +115,10 @@ function LoginPage() {
             </button>
           </form>
 
-          {googleEnabled && (
-            <div className="auth-social">
-              <div className="auth-divider"><span>or</span></div>
-              <GoogleLoginButton disabled={submitting || loading} onError={(message) => setErrors((current) => ({ ...current, form: message }))} />
-            </div>
-          )}
+
 
           <p className="auth-switch">
-            New to PRime? <Link to="/register">Create an account</Link>
+            New to PRime? <Link to="/register">Create account</Link>
           </p>
         </section>
       </main>

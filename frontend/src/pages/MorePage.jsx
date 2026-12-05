@@ -2,7 +2,6 @@ import {
   BookOpen,
   ChevronRight,
   History,
-  LogOut,
   Medal,
   Settings,
   Trophy,
@@ -23,11 +22,11 @@ const links = [
 ]
 
 function MorePage() {
-  const { logout } = useAuth()
+  const { user } = useAuth()
 
   return (
     <main className="app-page narrow-page">
-      <PageHeader title="More" />
+      <PageHeader title="More" description={user.display_name || user.username} />
       <nav className="menu-list" aria-label="More pages">
         {links.map((link) => (
           <Link key={link.to} to={link.to}>
@@ -36,11 +35,6 @@ function MorePage() {
             <ChevronRight size={18} aria-hidden="true" />
           </Link>
         ))}
-        <button type="button" onClick={logout}>
-          <LogOut size={22} aria-hidden="true" />
-          <span>Logout</span>
-          <ChevronRight size={18} aria-hidden="true" />
-        </button>
       </nav>
     </main>
   )

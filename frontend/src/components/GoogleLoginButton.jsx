@@ -81,7 +81,7 @@ function GoogleLoginButton({ onError, disabled }) {
         }
         window.google.accounts.id.renderButton(containerRef.current, {
           type: 'standard',
-          theme: 'filled_black',
+          theme: 'outline',
           size: 'large',
           text: 'continue_with',
           shape: 'rectangular',

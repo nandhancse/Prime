@@ -1,12 +1,11 @@
-import { ArrowLeft, ArrowRight, Check, Plus, Repeat2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, ChevronRight, Plus, Repeat2 } from 'lucide-react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getExercises } from '../api/exercises.js'
 import { getApiMessage } from '../api/errors.js'
 import { createProgram, getProgram, updateProgram } from '../api/programs.js'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
-import PageHeader from '../components/PageHeader.jsx'
 import ProgramDayCard from '../components/ProgramDayCard.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { changeOrderedItems, expandRepeatDays, repeatOptions, selectedDay } from '../utils/programBuilder.js'
@@ -22,28 +21,12 @@ const initialProgram = {
 
 const weekdayLabel = (day) => day[0].toUpperCase() + day.slice(1)
 
-const steps = [
-  {
-    label: 'Basics',
-    title: 'Name your program',
-    description: 'Give the plan a clear name and a short note so it is easy to recognize later.',
-  },
-  {
-    label: 'Schedule',
-    title: 'Plan your training week',
-    description: 'Add your workout days, choose when they happen, and include rest days if you want them visible.',
-  },
-  {
-    label: 'Exercises',
-    title: 'Build each workout',
-    description: 'Choose the exercises for every training day, then set your targets. You can fine-tune weight and rest time later.',
-  },
-  {
-    label: 'Review',
-    title: 'Review and finish',
-    description: 'Check the structure once, choose whether to make it active, and save when it looks right.',
-  },
-]
+const stepTitles = {
+  1: 'Choose a starting point',
+  2: 'Choose your days',
+  3: 'Edit workout',
+  4: 'Ready to train',
+}
 
 function normalizeProgram(program) {
   return {
@@ -77,12 +60,17 @@ function ProgramBuilder({ programId }) {
   const [saving, setSaving] = useState(false)
   const savePending = useRef(false)
   const [error, setError] = useState('')
-  const [step, setStep] = useState(1)
+  const [step, setStep] = useState(editing ? 4 : 1)
+  const [presetKey, setPresetKey] = useState(presets[0].key)
+  const [loadedPreset, setLoadedPreset] = useState(null)
+  const [scheduleDayId, setScheduleDayId] = useState(null)
+  const [editorOrigin, setEditorOrigin] = useState(2)
+  const previous = step === 3 ? editorOrigin : step === 4 ? (editing ? null : 2) : step === 2 ? (editing ? 4 : 1) : null
   const [activeDayId, setActiveDayId] = useState(null)
+  const [picker, setPicker] = useState(null)
   const activeDay = selectedDay(program.days, activeDayId)
   const activeDayIndex = program.days.indexOf(activeDay)
   const navigate = useNavigate()
-  const currentStep = steps[step - 1]
   const scheduledDays = expandRepeatDays(program.days)
   const repeatWeek = program.days.filter((day) => !day.is_rest_day)
   const canRepeatWeek = repeatWeek.length === 3 && weekdays.slice(0, 3).every((weekday, index) => {
@@ -118,22 +106,67 @@ function ProgramBuilder({ programId }) {
     return () => request.abort()
   }, [editing, programId, programAttempt])
 
+  const onNativeBack = useEffectEvent((event) => {
+    if (event.defaultPrevented || (previous === null && !saving)) return
+    event.preventDefault()
+    goBack()
+  })
+
+  useEffect(() => {
+    const onBack = (event) => onNativeBack(event)
+    window.addEventListener('prime:native-back', onBack)
+    return () => window.removeEventListener('prime:native-back', onBack)
+  }, [])
+
   function retryLibrary() {
     setExerciseLibrary({ exercises: [], loading: true, error: '' })
     setLibraryAttempt((attempt) => attempt + 1)
   }
 
-  function choosePreset(preset) {
+  function showStep(next) {
+    setError('')
+    setPicker(null)
+    setStep(next)
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+
+  function goBack() {
+    if (saving) return
+    if (picker) setPicker(null)
+    else if (previous !== null) showStep(previous)
+  }
+
+  function choosePreset() {
+    if (loadedPreset === presetKey) {
+      showStep(2)
+      return
+    }
     try {
+      const preset = presets.find((item) => item.key === presetKey)
       const draft = presetProgram(preset, exerciseLibrary.exercises, user.default_rest_seconds ?? 90)
       setProgram(draft)
+      setLoadedPreset(presetKey)
       setActiveDayId(draft.days[0].localId)
-      setError('')
-      setStep(4)
-      window.scrollTo({ top: 0 })
+      setScheduleDayId(null)
+      showStep(2)
     } catch (failure) {
       setError(failure.message)
     }
+  }
+
+  function startFromScratch() {
+    if (loadedPreset !== 'custom') {
+      setProgram(initialProgram)
+      setLoadedPreset('custom')
+      addDay()
+    }
+    showStep(2)
+  }
+
+  function openWorkout(day, origin) {
+    setActiveDayId(day.localId)
+    setEditorOrigin(origin)
+    showStep(3)
   }
 
   function rememberExercise(exercise) {
@@ -161,12 +194,14 @@ function ProgramBuilder({ programId }) {
   }
 
   function addDay() {
+    const localId = crypto.randomUUID()
+    setScheduleDayId(localId)
     setProgram((current) => ({
       ...current,
       days: [
         ...current.days,
         {
-          localId: crypto.randomUUID(),
+          localId,
           name: '',
           day_of_week: 'flexible',
           order: current.days.length,
@@ -202,8 +237,8 @@ function ProgramBuilder({ programId }) {
     setProgram((current) => ({ ...current, days: changeOrderedItems(current.days, id, direction) }))
   }
 
-  function validateProgram() {
-    if (!program.name.trim()) return 'Program name is required.'
+  function validateProgram(requireName = true) {
+    if (requireName && !program.name.trim()) return 'Program name is required.'
     if (program.days.length === 0) return 'Add at least one workout or rest day.'
     for (const day of program.days) {
       if (!day.name.trim()) return 'Every workout day needs a name.'
@@ -279,38 +314,21 @@ function ProgramBuilder({ programId }) {
     }
   }
 
-  function nextStep() {
-    if (step === 1 && !program.name.trim()) {
-      setError('Give your program a name before continuing.')
-      return
-    }
-    if (step === 2 && (program.days.length === 0 || program.days.some((day) => !day.name.trim()))) {
+  function reviewSchedule() {
+    const unnamed = program.days.find((day) => !day.name.trim())
+    if (unnamed || !program.days.length) {
+      setScheduleDayId(unnamed?.localId ?? null)
       setError('Add and name at least one day before continuing.')
       return
     }
-    if (step === 3) {
-      const validationError = validateProgram()
-      if (validationError) {
-        setError(validationError)
-        return
-      }
+    const missing = program.days.find((day) => !day.is_rest_day && !day.exercises.length)
+    if (missing) {
+      openWorkout(missing, 2)
+      return
     }
-    setError('')
-    setStep((current) => Math.min(4, current + 1))
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  function previousStep() {
-    setError('')
-    setStep((current) => Math.max(1, current - 1))
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  function goBackToStep(targetStep) {
-    if (targetStep >= step) return
-    setError('')
-    setStep(targetStep)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    const message = validateProgram(false)
+    if (message) setError(message)
+    else showStep(4)
   }
 
   if (loading) return <main className="app-page"><LoadingSpinner label="Loading program builder..." /></main>
@@ -327,83 +345,35 @@ function ProgramBuilder({ programId }) {
 
   return (
     <main className="app-page builder-page">
-      <PageHeader
-        eyebrow={editing ? 'Program editor' : 'Program setup'}
-        title={editing ? 'Edit program' : 'Build your program'}
-        description={editing ? 'Make changes without losing the structure you already built.' : 'A short guided setup. You can change everything later.'}
-        actions={<Link className="button button-secondary button-small" to={editing ? `/programs/${programId}` : '/programs'}>Cancel</Link>}
-      />
+      <header className="focus-header">
+        {previous === null
+          ? <Link className="icon-button" to={editing ? `/programs/${programId}` : '/programs'} aria-label="Back to programs"><ArrowLeft size={21} aria-hidden="true" /></Link>
+          : <button type="button" className="icon-button" onClick={goBack} aria-label="Back" disabled={saving}><ArrowLeft size={21} aria-hidden="true" /></button>}
+        <strong>{picker ? 'Exercise library' : step === 3 ? 'Edit workout' : editing ? 'Edit program' : 'Guided setup'}</strong>
+      </header>
 
       <ErrorMessage message={error} />
 
       <form className="program-builder" onSubmit={(event) => event.preventDefault()} noValidate>
-        <nav className="builder-progress" aria-label="Program builder progress">
-          <div className="builder-progress-copy">
-            <span>Step {step} of {steps.length}</span>
-            <strong>{currentStep.label}</strong>
-          </div>
-          <div className="builder-progress-track">
-            {steps.map((item, index) => {
-              const number = index + 1
-              const state = number === step ? 'current' : number < step ? 'complete' : ''
-              return (
-                <button
-                  aria-current={number === step ? 'step' : undefined}
-                  aria-label={`Step ${number}: ${item.label}`}
-                  className={state}
-                  disabled={number > step}
-                  key={item.label}
-                  onClick={() => goBackToStep(number)}
-                  type="button"
-                >
-                  {number < step ? <Check size={14} strokeWidth={2.6} /> : number}
-                </button>
-              )
-            })}
-          </div>
-        </nav>
-
         <section className="builder-stage" aria-labelledby="builder-stage-title">
           <header className="builder-stage-header">
-            <span>{currentStep.label}</span>
-            <h2 id="builder-stage-title">{currentStep.title}</h2>
-            <p>{currentStep.description}</p>
+            {step !== 3 && !editing && <span>Step {step === 4 ? 3 : step} of 3</span>}
+            <h1 id="builder-stage-title">{step === 3 ? activeDay?.name || stepTitles[step] : stepTitles[step]}</h1>
+            {step === 1 && <p>Pick a routine with exercises and targets ready to use.</p>}
+            {step === 3 && activeDay?.repeatOn && <p>Changes apply to {weekdayLabel(activeDay.day_of_week)} and {weekdayLabel(activeDay.repeatOn)}.</p>}
           </header>
 
-          {step === 1 && (
-            <div className="builder-card program-basics">
-              {!editing && !program.days.length && <section className="preset-picker" aria-label="Program presets">
-                <div><h3>Start with a preset</h3><p>Six days planned, with sets and reps ready to go.</p></div>
-                {presets.map((preset) => <button className="preset-option" type="button" key={preset.key}
-                  disabled={exerciseLibrary.loading || Boolean(exerciseLibrary.error)} onClick={() => choosePreset(preset)}>
-                  <span><strong>{preset.name}</strong><small>{preset.description}</small></span><ArrowRight size={18} aria-hidden="true" />
-                </button>)}
-                <ErrorMessage message={exerciseLibrary.error} onRetry={retryLibrary} />
-                <h3>Build your own</h3>
-              </section>}
-              <label>
-                <span>Program name</span>
-                <input
-                  value={program.name}
-                  onChange={(event) => setProgram((current) => ({ ...current, name: event.target.value }))}
-                  placeholder="Upper / Lower 4 Day"
-                />
-              </label>
-              <label>
-                <span>Description <small>Optional</small></span>
-                <textarea
-                  rows="3"
-                  value={program.description}
-                  onChange={(event) => setProgram((current) => ({ ...current, description: event.target.value }))}
-                  placeholder="Strength-focused plan for the next 8 weeks"
-                />
-              </label>
-              <div className="builder-tip">
-                <strong>Keep it obvious.</strong>
-                <span>Use a name you will recognize instantly when you are at the gym.</span>
-              </div>
-            </div>
-          )}
+          {step === 1 && <div className="preset-picker">
+            <fieldset className="prime-choice-list">
+              <legend className="visually-hidden">Program presets</legend>
+              {presets.map((preset) => <label key={preset.key}>
+                <input type="radio" name="preset" value={preset.key} checked={preset.key === presetKey} onChange={() => setPresetKey(preset.key)} />
+                <span><strong>{preset.name}</strong><small>{preset.description}</small></span>
+              </label>)}
+            </fieldset>
+            <ErrorMessage message={exerciseLibrary.error} onRetry={retryLibrary} />
+            <button className="button button-secondary" type="button" onClick={startFromScratch}>Start from scratch</button>
+          </div>}
 
           {step === 2 && (
             <div className="builder-card">
@@ -434,13 +404,12 @@ function ProgramBuilder({ programId }) {
               <div className="day-setup-list">
                 {program.days.map((day, index) => (
                   <article key={day.localId || day.id}>
-                    <div className="day-card-top">
-                      <span className="day-number">{index + 1}</span>
-                      <div>
-                        <strong>{day.name || 'Untitled day'}</strong>
-                        <small>{day.is_rest_day ? 'Rest day' : 'Workout day'}</small>
-                      </div>
-                    </div>
+                    <button type="button" className="schedule-row" aria-expanded={scheduleDayId === day.localId}
+                      onClick={() => setScheduleDayId(scheduleDayId === day.localId ? null : day.localId)}>
+                      <span><strong>{day.name || 'Untitled day'}</strong><small>{weekdayLabel(day.day_of_week)}{day.repeatOn ? ` + ${weekdayLabel(day.repeatOn)}` : ''} · {day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small></span>
+                      <ChevronRight size={18} aria-hidden="true" />
+                    </button>
+                    <div className="schedule-fields" hidden={scheduleDayId !== day.localId}>
                     <label>
                       <span>Day name</span>
                       <input
@@ -483,10 +452,14 @@ function ProgramBuilder({ programId }) {
                         onChange={(event) => updateDay(day.localId, { ...day, is_rest_day: event.target.checked, repeatOn: '' })}
                       />
                     </label>
+                    {!day.is_rest_day && <button type="button" className="button button-secondary" onClick={() => openWorkout(day, 2)}>
+                      {day.exercises.length ? 'Edit exercises' : 'Add exercises'}
+                    </button>}
                     <div className="reorder-actions">
                       <button type="button" disabled={index === 0} onClick={() => moveDay(day.localId, -1)}>Move up</button>
                       <button type="button" disabled={index === program.days.length - 1} onClick={() => moveDay(day.localId, 1)}>Move down</button>
                       <button className="danger" type="button" onClick={() => removeDay(day.localId)}>Remove</button>
+                    </div>
                     </div>
                   </article>
                 ))}
@@ -504,7 +477,7 @@ function ProgramBuilder({ programId }) {
                     role="tab"
                     aria-selected={activeDay?.localId === day.localId}
                     key={day.localId || day.id}
-                    onClick={() => setActiveDayId(day.localId)}
+                    onClick={() => { setActiveDayId(day.localId); setPicker(null) }}
                   >
                     <span>{day.name || `Day ${index + 1}`}</span>
                     <small>{day.day_of_week !== 'flexible' && <>{weekdayLabel(day.day_of_week).slice(0, 3)}{day.repeatOn ? ` + ${weekdayLabel(day.repeatOn).slice(0, 3)}` : ''} · </>}
@@ -519,67 +492,39 @@ function ProgramBuilder({ programId }) {
                   key={activeDay.localId || activeDay.id}
                   day={activeDay}
                   index={activeDayIndex}
-                  totalDays={program.days.length}
                   exerciseLibrary={exerciseLibrary}
                   defaultRestSeconds={user.default_rest_seconds ?? 90}
                   repeatDay={repeatDay}
+                  picker={picker}
+                  setPicker={setPicker}
                   onRetryLibrary={retryLibrary}
                   onExerciseCreated={rememberExercise}
                   onChange={(nextDay) => updateDay(activeDay.localId, nextDay)}
                   onSwap={replaceExercise}
-                  onMove={moveDay}
-                  onRemove={removeDay}
                 />
               )}
 
-              {activeDay && <div className="day-step-navigation">
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  disabled={activeDayIndex <= 0}
-                  onClick={() => setActiveDayId(program.days[activeDayIndex - 1]?.localId)}
-                >
-                  Previous day
-                </button>
-                <span>{activeDayIndex + 1} / {program.days.length}</span>
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  disabled={activeDayIndex === program.days.length - 1}
-                  onClick={() => setActiveDayId(program.days[activeDayIndex + 1]?.localId)}
-                >
-                  Next day
-                </button>
-              </div>}
               {!activeDay && <p className="inline-empty">Add a workout day in Schedule.</p>}
             </div>
           )}
 
           {step === 4 && (
             <div className="builder-card builder-review">
-              <div className="review-program-heading">
-                <div>
-                  <span>Program</span>
-                  <h3>{program.name}</h3>
-                  {program.description && <p>{program.description}</p>}
-                </div>
-                <strong>{scheduledDays.filter((day) => !day.is_rest_day).length} workouts</strong>
-              </div>
-
-              <div className="card-actions wrap">
-                <button className="text-button" type="button" onClick={() => goBackToStep(1)}>Edit name</button>
-                <button className="button button-secondary button-small" type="button" onClick={() => goBackToStep(3)}>Customize workouts</button>
-              </div>
-
-              <div className="review-days">
-                {scheduledDays.map((day) => (
-                  <div key={day.localId || day.id}>
-                    <div>
-                      <strong>{day.name}</strong>
-                      <span>{weekdayLabel(day.day_of_week)}</span>
-                    </div>
-                    <span>{day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</span>
-                  </div>
+              <label><span>Program name</span>
+                <input value={program.name} onChange={(event) => setProgram((current) => ({ ...current, name: event.target.value }))} placeholder="My weekly split" />
+              </label>
+              <details className="prime-disclosure"><summary>Description <small>Optional</small></summary>
+                <label><span className="visually-hidden">Description</span><textarea rows="3" value={program.description}
+                  onChange={(event) => setProgram((current) => ({ ...current, description: event.target.value }))} /></label>
+              </details>
+              <button type="button" className="button button-secondary" onClick={() => showStep(2)}>Edit schedule</button>
+              <div className="prime-list">
+                {program.days.map((day) => (
+                  <button type="button" key={day.localId} onClick={() => day.is_rest_day ? showStep(2) : openWorkout(day, 4)}>
+                    <span>{day.name}<small>{weekdayLabel(day.day_of_week)}{day.repeatOn ? ` + ${weekdayLabel(day.repeatOn)}` : ''}</small></span>
+                    <small>{day.is_rest_day ? 'Rest' : `${day.exercises.length} exercises`}</small>
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
                 ))}
               </div>
 
@@ -599,23 +544,13 @@ function ProgramBuilder({ programId }) {
         </section>
 
         <div className="builder-save-bar">
-          {step > 1 ? (
-            <button className="button button-secondary" type="button" onClick={previousStep}>
-              <ArrowLeft size={18} /> Back
-            </button>
-          ) : (
-            <span />
-          )}
-
-          {step < 4 ? (
-            <button className="button button-primary" type="button" onClick={nextStep}>
-              Continue <ArrowRight size={18} />
-            </button>
-          ) : (
-            <button className="button button-primary" type="button" onClick={saveProgram} disabled={saving}>
-              {saving ? 'Saving...' : editing ? 'Save changes' : 'Create program'}
-            </button>
-          )}
+          {step === 1 && <button className="button button-primary" type="button" onClick={choosePreset}
+            disabled={exerciseLibrary.loading || Boolean(exerciseLibrary.error)}>Continue <ArrowRight size={18} aria-hidden="true" /></button>}
+          {step === 2 && <button className="button button-primary" type="button" onClick={reviewSchedule}>Continue <ArrowRight size={18} aria-hidden="true" /></button>}
+          {step === 3 && !picker && <button className="button button-primary" type="button" onClick={() => showStep(editorOrigin)}>Save workout</button>}
+          {step === 4 && <button className="button button-primary" type="button" onClick={saveProgram} disabled={saving}>
+            {saving ? 'Saving...' : editing ? 'Save changes' : 'Save program'}
+          </button>}
         </div>
       </form>
     </main>

@@ -85,6 +85,7 @@ class ProgramDay(models.Model):
         choices=DayOfWeek.choices,
         default=DayOfWeek.FLEXIBLE,
     )
+    repeat_from_weekday = models.CharField(max_length=12, choices=DayOfWeek.choices[:-1], blank=True)
     order = models.PositiveSmallIntegerField(default=0)
     is_rest_day = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

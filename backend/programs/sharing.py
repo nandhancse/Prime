@@ -13,7 +13,8 @@ from .serializers import WorkoutProgramSerializer
 
 def share_snapshot(program):
     days = []
-    for day in program.days.all():
+    program_days = list(program.days.all())
+    for day in program_days:
         exercises = []
         for plan in day.exercises.all():
             exercise = plan.exercise
@@ -36,7 +37,14 @@ def share_snapshot(program):
             else:
                 item['catalog_id'] = exercise.pk
             exercises.append(item)
-        days.append({'name': day.name, 'day_of_week': day.day_of_week, 'is_rest_day': day.is_rest_day, 'exercises': exercises})
+        snapshot = {'name': day.name, 'day_of_week': day.day_of_week, 'is_rest_day': day.is_rest_day, 'exercises': exercises}
+        if day.repeat_from_weekday and not day.is_rest_day and day.day_of_week not in (day.repeat_from_weekday, 'flexible'):
+            sources = [source for source in program_days if source.day_of_week == day.repeat_from_weekday]
+            destinations = [other for other in program_days if other.day_of_week == day.day_of_week]
+            repeats = [other for other in program_days if other.repeat_from_weekday == day.repeat_from_weekday]
+            if len(sources) == len(destinations) == len(repeats) == 1 and not (sources[0].is_rest_day or sources[0].repeat_from_weekday):
+                snapshot['repeat_from_weekday'] = day.repeat_from_weekday
+        days.append(snapshot)
     return {'name': program.name, 'days': days}
 
 
@@ -52,8 +60,14 @@ def active_share(data):
 
 
 def shared_preview(snapshot):
-    days = [{**day, 'exercises': [{key: item[key] for key in ('name', 'sets', 'reps_min', 'reps_max', 'rest_seconds')}
-                                 for item in day['exercises']]} for day in snapshot['days']]
+    days = [
+        {
+            **{key: day[key] for key in ('name', 'day_of_week', 'is_rest_day')},
+            'exercises': [{key: item[key] for key in ('name', 'sets', 'reps_min', 'reps_max', 'rest_seconds')}
+                          for item in day['exercises']],
+        }
+        for day in snapshot['days']
+    ]
     return {'name': snapshot['name'], 'days': days}
 
 

@@ -1,5 +1,6 @@
+import { ArrowLeft, ArrowRight, Check, List, Plus, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   addWorkoutSet,
   cancelWorkout,
@@ -34,6 +35,10 @@ function WorkoutSession({ sessionId }) {
   const [cancelOpen, setCancelOpen] = useState(false)
   const [removeTarget, setRemoveTarget] = useState(null)
   const [restTimer, setRestTimer] = useState(null)
+  const [restFinished, setRestFinished] = useState(false)
+  const [exerciseId, setExerciseId] = useState(null)
+  const [overview, setOverview] = useState(false)
+  const [editingSets, setEditingSets] = useState(false)
   const pendingAction = useRef(false)
   const rowSavers = useRef(new Map())
   const navigate = useNavigate()
@@ -61,6 +66,7 @@ function WorkoutSession({ sessionId }) {
       }
       if (signal.aborted) return
       setWorkout(data)
+      setExerciseId(data.exercises.find((exercise) => exercise.sets.some((item) => !item.is_completed))?.id ?? data.exercises.at(-1)?.id ?? null)
       setNow(Date.now())
     } catch (error) {
       if (!signal.aborted) setError(getApiMessage(error, 'The workout session could not be loaded.'))
@@ -90,6 +96,32 @@ function WorkoutSession({ sessionId }) {
     ) || 0,
     [workout],
   )
+
+  const exercises = workout?.exercises || []
+  const exerciseComplete = (exercise) => exercise.sets.length > 0 && exercise.sets.every((item) => item.is_completed)
+  const active = exercises.find((exercise) => exercise.id === exerciseId)
+    || exercises.find((exercise) => !exerciseComplete(exercise)) || exercises.at(-1)
+  const activeIndex = exercises.indexOf(active)
+  const nextExercise = exercises.slice(activeIndex + 1).find((exercise) => !exerciseComplete(exercise))
+    || exercises.find((exercise) => exercise !== active && !exerciseComplete(exercise))
+  const currentSet = active?.sets.find((item) => !item.is_completed)
+  const completedCount = exercises.filter(exerciseComplete).length
+  const restingExercise = restTimer && exercises.find((exercise) => exercise.sets.some((item) => item.id === restTimer.setId))
+  const restSet = restingExercise?.sets.find((item) => item.id === restTimer.setId)
+  const showRest = Boolean(restingExercise && (currentSet || exercises.some((exercise) => !exerciseComplete(exercise))))
+  const restNextLabel = currentSet && restingExercise === active
+    ? `Set ${currentSet.set_number} of ${active.sets.length}` : nextExercise?.exercise_name
+
+  function openExercise(exercise) {
+    setExerciseId(exercise.id)
+    setOverview(false)
+    setEditingSets(false)
+    if (exercise !== active) {
+      setRestTimer(null)
+      setRestFinished(false)
+    }
+    window.scrollTo(0, 0)
+  }
 
   function replaceSet(setId, nextSet) {
     setWorkout((current) => ({
@@ -129,6 +161,7 @@ function WorkoutSession({ sessionId }) {
     if (!beginAction()) return
     try {
       const created = await addWorkoutSet(exerciseId)
+      if (!showRest) setRestTimer(null)
       setWorkout((current) => ({
         ...current,
         exercises: current.exercises.map((exercise) => (
@@ -165,24 +198,28 @@ function WorkoutSession({ sessionId }) {
     }
   }
 
-  async function finishWorkout(confirmIncomplete = false) {
+  async function finishWorkout() {
     if (!beginAction()) return
     try {
-      const results = await Promise.allSettled([...rowSavers.current.values()].map((save) => save()))
-      if (results.some((result) => result.status === 'rejected')) {
-        setError('Review the set errors and try finishing again.')
+      const saves = [...rowSavers.current.entries()]
+      const results = await Promise.allSettled(saves.map(([, save]) => save()))
+      const failedIndex = results.findIndex((result) => result.status === 'rejected')
+      if (failedIndex !== -1) {
+        const [setId] = saves[failedIndex]
+        const exercise = exercises.find((item) => item.sets.some((set) => set.id === setId))
+        if (exercise) {
+          openExercise(exercise)
+          setRestTimer(null)
+          setEditingSets(true)
+        }
+        setError('Review the highlighted set errors and try finishing again.')
         setFinishOpen(false)
-        return
-      }
-      const hasIncomplete = results.some((result) => result.value && !result.value.is_extra && !result.value.is_completed)
-      if (hasIncomplete && !confirmIncomplete && user.confirm_before_incomplete_workout !== false) {
-        setFinishOpen(true)
         return
       }
       const completed = await completeWorkout(workout.id)
       navigate(`/history/${completed.id}`, {
         replace: true,
-        state: { message: 'Workout completed. Strong work.' },
+        state: { justCompleted: true },
       })
     } catch (error) {
       setError(getApiMessage(error, 'The workout could not be completed.'))
@@ -207,7 +244,7 @@ function WorkoutSession({ sessionId }) {
   }
 
   function requestFinish() {
-    finishWorkout()
+    setFinishOpen(true)
   }
 
   function requestCancel() {
@@ -215,9 +252,26 @@ function WorkoutSession({ sessionId }) {
     else setCancelOpen(true)
   }
 
-  const startRest = useCallback((seconds) => {
-    if (seconds > 0) setRestTimer({ duration: seconds, key: Date.now() })
+  const startRest = useCallback((seconds, setId) => {
+    setRestFinished(false)
+    if (seconds > 0) setRestTimer({ duration: seconds, key: Date.now(), setId })
   }, [])
+  const endRest = useCallback(() => {
+    setRestTimer(null)
+    setRestFinished(true)
+  }, [])
+  const skipRest = useCallback(() => setRestTimer(null), [])
+
+  useEffect(() => {
+    if (!overview) return undefined
+    function onBack(event) {
+      if (event.defaultPrevented || finishOpen || cancelOpen || removeTarget) return
+      event.preventDefault()
+      setOverview(false)
+    }
+    window.addEventListener('prime:native-back', onBack)
+    return () => window.removeEventListener('prime:native-back', onBack)
+  }, [cancelOpen, finishOpen, overview, removeTarget])
 
   function draftKey(setId) {
     return `${draftPrefix}${setId}`
@@ -240,54 +294,92 @@ function WorkoutSession({ sessionId }) {
       }} />
       {workout && (
         <>
-          <header className="workout-header">
-            <div>
-              <h1>{workout.name}</h1>
-              <p><strong>{formatDuration(elapsed)}</strong></p>
-            </div>
-            <div className="workout-header-actions">
-              <button className="button button-primary" type="button" onClick={requestFinish} disabled={busy}>Finish</button>
-              <button className="text-button danger" type="button" disabled={busy} onClick={requestCancel}>Cancel</button>
-            </div>
+          <header className="session-header">
+            {overview
+              ? <button className="icon-button" type="button" aria-label="Back to exercise" onClick={() => setOverview(false)}><ArrowLeft size={21} aria-hidden="true" /></button>
+              : <Link className="icon-button" to="/dashboard" aria-label="Back to Home"><ArrowLeft size={21} aria-hidden="true" /></Link>}
+            <div><h1>{workout.name}</h1><span>{formatDuration(elapsed)}</span></div>
+            <button className="icon-button" type="button" aria-label={overview ? 'Close workout overview' : 'View workout'} onClick={() => setOverview(!overview)}>
+              {overview ? <X size={21} aria-hidden="true" /> : <List size={21} aria-hidden="true" />}
+            </button>
           </header>
 
-          <div className="workout-exercise-stack">
-            {workout.exercises.map((exercise, index) => {
-              const loadLabel = exercise.load_type === 'assisted' ? 'Assist (' + unit + ')'
-                : exercise.load_type === 'bodyweight' ? 'Added (' + unit + ')' : unit.toUpperCase()
+          {overview && <section className="session-overview" aria-label="Workout overview">
+            <h2>Your workout</h2>
+            <p>{completedCount} of {exercises.length} exercises complete</p>
+            <progress value={completedCount} max={exercises.length || 1} aria-label="Exercises completed" />
+            <div className="prime-list">
+              {exercises.map((exercise) => <button type="button" key={exercise.id} disabled={busy} onClick={() => openExercise(exercise)}>
+                <span>{exercise.exercise_name}<small>{exerciseComplete(exercise) ? 'Completed' : exercise === active ? 'Current exercise' : 'Upcoming'}</small></span>
+                {exerciseComplete(exercise) ? <Check size={19} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+              </button>)}
+            </div>
+            <button className="button button-primary" type="button" onClick={() => setOverview(false)}>Continue workout</button>
+            <button className="button button-secondary" type="button" onClick={requestFinish} disabled={busy}>{incompleteSets ? 'Finish early' : 'Finish workout'}</button>
+            <button className="text-button danger" type="button" disabled={busy} onClick={requestCancel}>Cancel workout</button>
+          </section>}
+
+          <div hidden={overview} className="session-exercises">
+            {exercises.map((exercise, index) => {
+              const selected = exercise === active
+              const focusedSet = selected ? currentSet : null
+              const loadLabel = exercise.load_type === 'assisted' ? `Assistance (${unit})`
+                : exercise.load_type === 'bodyweight' ? `Added weight (${unit})` : `Weight (${unit})`
               return (
-                <section className="workout-exercise-card" key={exercise.id}>
-                  <div className="workout-exercise-heading">
-                    <div>
-                      <span>Exercise {index + 1}</span>
-                      <h2>{exercise.exercise_name}</h2>
-                      {exercise.previous_performance?.length > 0 && <p className="previous-performance">Previous: {exercise.previous_performance.map((item) => `${formatWeight(item.weight, unit).replace(` ${unit}`, '')} × ${item.reps}`).join(', ')}</p>}
-                      {exercise.notes && <details className="exercise-info"><summary>Notes</summary><p>{exercise.notes}</p></details>}
-                    </div>
+                <section className="session-exercise" key={exercise.id} hidden={!selected}>
+                  <header className="session-exercise-heading">
+                    <p>Exercise {index + 1} of {exercises.length}</p>
+                    <h2>{exercise.exercise_name}</h2>
+                    {exercise.target_reps_min > 0 && <p>{exercise.sets.filter((item) => !item.is_extra).length} planned sets · {exercise.target_reps_min === exercise.target_reps_max ? exercise.target_reps_min : `${exercise.target_reps_min}–${exercise.target_reps_max}`} reps</p>}
+                    {exercise.previous_performance?.length > 0 && <p className="previous-performance">Previous workout · {exercise.previous_performance.map((item) => `${formatWeight(item.weight, unit)} × ${item.reps}`).join(', ')}</p>}
+                    {exercise.notes && <details className="exercise-info"><summary>Notes</summary><p>{exercise.notes}</p></details>}
+                  </header>
+                  {showRest && selected && <div className="rest-in-flow">
+                    {restSet && <p className="session-confirmation"><Check size={19} aria-hidden="true" /> Set {restSet.set_number} saved · {formatWeight(restSet.weight, unit)} × {restSet.reps}</p>}
+                    <RestTimer key={restTimer.key} duration={restTimer.duration} startedAt={restTimer.key} onSkip={skipRest} onFinished={endRest} nextLabel={restNextLabel} />
+                    <button className="button button-secondary" type="button" onClick={() => setOverview(true)}>View workout</button>
+                  </div>}
+                  <div hidden={selected && showRest} className="session-sets">
+                    {selected && restFinished && <p className="session-confirmation" role="status"><Check size={19} aria-hidden="true" /> Rest finished</p>}
+                    {selected && !currentSet && !editingSets && <h3>Exercise complete</h3>}
+                    {exercise.sets.map((item) => {
+                      const focused = selected && item.id === focusedSet?.id && !editingSets
+                      return <div key={item.id}>
+                        <div className="session-set-summary" hidden={!selected || editingSets || focused}>
+                          <strong>Set {item.set_number}{item.is_extra ? ' · Extra' : ''}</strong>
+                          <span>{item.is_completed ? `${formatWeight(item.weight, unit)} × ${item.reps}` : 'Upcoming'}</span>
+                          {item.is_completed && <Check size={17} aria-hidden="true" />}
+                        </div>
+                        <WorkoutSetRow workoutSet={item} setCount={exercise.sets.length} draftKey={draftKey(item.id)} unit={unit} loadLabel={loadLabel}
+                          restSeconds={exercise.rest_seconds} registerSave={registerSave} onSave={saveSet}
+                          onCompleted={startRest} onRequestRemove={setRemoveTarget} disabled={busy}
+                          focused={focused} hidden={!selected || (!focused && !editingSets)} />
+                      </div>
+                    })}
+                    {selected && <div className="session-actions">
+                      <button className="button button-secondary button-small" type="button" disabled={busy} onClick={() => handleAddSet(exercise.id)}><Plus size={17} aria-hidden="true" /> Add extra set</button>
+                      <button className="button button-secondary button-small" type="button" onClick={() => setEditingSets(!editingSets)}>{editingSets ? 'Done editing' : 'Edit sets'}</button>
+                    </div>}
+                    {selected && !currentSet && !editingSets && (nextExercise ? <>
+                      <p className="session-next">Up next <strong>{nextExercise.exercise_name}</strong></p>
+                      <button className="button button-primary" type="button" onClick={() => openExercise(nextExercise)}>Next exercise <ArrowRight size={18} aria-hidden="true" /></button>
+                    </> : <button className="button button-primary" type="button" onClick={requestFinish} disabled={busy}>Finish workout</button>)}
                   </div>
-                  <div className="set-table-heading"><span>Set</span><span>{loadLabel}</span><span>Reps</span><span>Done</span><span /></div>
-                  <div className="workout-sets">
-                    {exercise.sets.map((workoutSet) => (
-                      <WorkoutSetRow key={workoutSet.id} workoutSet={workoutSet} draftKey={draftKey(workoutSet.id)} unit={unit} loadLabel={loadLabel} restSeconds={exercise.rest_seconds} registerSave={registerSave} onSave={saveSet} onCompleted={startRest} onRequestRemove={setRemoveTarget} disabled={busy} />
-                    ))}
-                  </div>
-                  <button className="add-set-button" type="button" disabled={busy} onClick={() => handleAddSet(exercise.id)}>+ Add Set</button>
                 </section>
               )
             })}
-          </div>
-
-          <div className="workout-mobile-finish">
-            <div><span>Elapsed</span><strong>{formatDuration(elapsed)}</strong></div>
-            <button className="button button-primary" type="button" onClick={requestFinish} disabled={busy}>Finish</button>
+            {exercises.length === 0 && <button className="button button-primary" type="button" onClick={requestFinish} disabled={busy}>Finish workout</button>}
           </div>
         </>
       )}
 
-      <ConfirmModal open={finishOpen} title="Finish with incomplete sets?" message={`${incompleteSets} planned ${incompleteSets === 1 ? 'set is' : 'sets are'} still incomplete. You can return to the workout or complete it now.`} confirmLabel="Complete anyway" busy={busy} onCancel={() => setFinishOpen(false)} onConfirm={() => finishWorkout(true)} />
+      <ConfirmModal open={finishOpen} title="Finish workout?"
+        message={incompleteSets && user.confirm_before_incomplete_workout !== false
+          ? `${incompleteSets} planned ${incompleteSets === 1 ? 'set is' : 'sets are'} still incomplete. Your completed sets will be saved.`
+          : `${completedCount} of ${exercises.length} exercises complete · ${formatDuration(elapsed)}`}
+        confirmLabel="Save workout" busy={busy} onCancel={() => setFinishOpen(false)} onConfirm={finishWorkout} />
       <ConfirmModal open={cancelOpen} title="Cancel this workout?" message="The session will be marked cancelled and excluded from normal workout history. It will not be silently deleted." confirmLabel="Cancel workout" danger busy={busy} onCancel={() => setCancelOpen(false)} onConfirm={handleCancel} />
       <ConfirmModal open={Boolean(removeTarget)} title="Remove this set?" message={`Set ${removeTarget?.set_number || ''} will be removed from the active workout.`} confirmLabel="Remove set" danger busy={busy} onCancel={() => setRemoveTarget(null)} onConfirm={handleRemoveSet} />
-      {restTimer && <RestTimer key={restTimer.key} duration={restTimer.duration} startedAt={restTimer.key} onSkip={() => setRestTimer(null)} />}
     </main>
   )
 }

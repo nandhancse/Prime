@@ -1,13 +1,12 @@
-import { ChevronDown, ChevronUp, Pause, Play, SkipForward } from 'lucide-react'
+import { Pause, Play, SkipForward } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { secondsRemaining } from '../utils/workoutDraft.js'
 
 
-function RestTimer({ duration, startedAt, onSkip }) {
+function RestTimer({ duration, startedAt, onSkip, onFinished, nextLabel }) {
   const [deadline, setDeadline] = useState(startedAt + duration * 1000)
   const [pausedRemaining, setPausedRemaining] = useState(null)
   const [now, setNow] = useState(Date.now)
-  const [minimized, setMinimized] = useState(false)
   const sounded = useRef(false)
   const remaining = pausedRemaining ?? secondsRemaining(deadline, now)
   const finished = remaining === 0
@@ -48,6 +47,7 @@ function RestTimer({ duration, startedAt, onSkip }) {
   useEffect(() => {
     if (remaining !== 0 || sounded.current) return
     sounded.current = true
+    onFinished()
     try {
       const AudioContext = window.AudioContext || window.webkitAudioContext
       if (!AudioContext) return
@@ -64,23 +64,23 @@ function RestTimer({ duration, startedAt, onSkip }) {
     } catch {
       // Audio is optional and may be blocked by browser policy.
     }
-  }, [remaining])
+  }, [onFinished, remaining])
 
   const minutes = Math.floor(remaining / 60)
   const seconds = String(remaining % 60).padStart(2, '0')
 
   return (
-    <aside className={`rest-timer${minimized ? ' minimized' : ''}`} aria-live="polite">
-      <button className="rest-timer-main" type="button" onClick={() => setMinimized((value) => !value)}>
-        <span>{remaining === 0 ? 'Rest done' : 'Rest'}</span>
+    <aside className="session-rest" aria-label="Rest">
+      <div className="session-rest-clock" role="timer" aria-label="Rest remaining">
         <strong>{minutes}:{seconds}</strong>
-        {minimized ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-      </button>
-      {!minimized && <div className="rest-timer-actions">
-        <button type="button" onClick={addTime}>+15</button>
-        <button type="button" onClick={togglePause}>{pausedRemaining !== null ? <Play size={17} /> : <Pause size={17} />}{pausedRemaining !== null ? 'Resume' : 'Pause'}</button>
-        <button type="button" onClick={onSkip}><SkipForward size={17} />Skip</button>
-      </div>}
+        <span>Rest remaining</span>
+      </div>
+      {nextLabel && <p>Up next · {nextLabel}</p>}
+      <div className="session-rest-controls">
+        <button className="button button-secondary button-small" type="button" onClick={addTime}>+15 sec</button>
+        <button className="button button-secondary button-small" type="button" onClick={togglePause}>{pausedRemaining !== null ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}{pausedRemaining !== null ? 'Resume' : 'Pause'}</button>
+        <button className="button button-secondary button-small" type="button" onClick={onSkip}><SkipForward size={16} aria-hidden="true" />Skip rest</button>
+      </div>
     </aside>
   )
 }

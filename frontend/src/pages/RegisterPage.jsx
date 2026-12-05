@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { getApiErrors } from '../api/errors.js'
@@ -78,19 +79,25 @@ function RegisterPage() {
     <div className="auth-page">
       <main className="auth-main">
         <section className="auth-card" aria-labelledby="register-heading">
-          <Link className="auth-brand" to="/" aria-label="PRime home">
-            <span className="auth-brand-mark" aria-hidden="true">R</span>
+          <Link className="auth-brand" to="/" aria-label="Back to PRime welcome">
+            <ArrowLeft size={20} aria-hidden="true" />
             <span>PRime</span>
           </Link>
 
           <div className="auth-copy">
-            <p className="auth-kicker">Start simple</p>
-            <h1 className="auth-title" id="register-heading">Create your account.</h1>
-            <p className="auth-subtitle">No profile forms. Just the basics — you can set up training next.</p>
+            <h1 className="auth-title" id="register-heading">Start your training</h1>
+            <p className="auth-subtitle">Create your PRime account.</p>
           </div>
 
           {errors.form && (
             <p className="form-message error" role="alert">{errors.form}</p>
+          )}
+
+          {googleEnabled && (
+            <div className="auth-social">
+              <GoogleLoginButton disabled={submitting || loading} onError={(message) => setErrors((current) => ({ ...current, form: message }))} />
+              <div className="auth-divider"><span>or use a username</span></div>
+            </div>
           )}
 
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -108,6 +115,7 @@ function RegisterPage() {
             />
             <FormInput
               id="register-password"
+              hint="At least 8 characters"
               label="Password"
               name="password"
               type="password"
@@ -136,12 +144,7 @@ function RegisterPage() {
             </button>
           </form>
 
-          {googleEnabled && (
-            <div className="auth-social">
-              <div className="auth-divider"><span>or</span></div>
-              <GoogleLoginButton disabled={submitting || loading} onError={(message) => setErrors((current) => ({ ...current, form: message }))} />
-            </div>
-          )}
+
 
           <p className="auth-switch">
             Already have an account? <Link to="/login">Sign in</Link>

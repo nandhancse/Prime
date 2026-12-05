@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { getApiErrors, getApiMessage } from '../api/errors.js'
 import { updateProfile } from '../api/profile.js'
@@ -7,22 +7,13 @@ import { activateProgram, getPrograms } from '../api/programs.js'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { displayWeight, storedWeight } from '../utils/format.js'
-import { editableWeight, hasBodyWeightGoal, onboardingErrors, profileWeight, splitOptions } from '../utils/profile.js'
+import { editableWeight, goalOptions, hasBodyWeightGoal, onboardingErrors, profileWeight, splitOptions } from '../utils/profile.js'
 
 
 const steps = [
-  { label: 'About you', title: 'A few basics', description: 'This helps PRime make the app feel personal and keep your progress meaningful.' },
-  { label: 'Goal', title: 'What are you training for?', description: 'Pick the goal that matters most right now. You can change it later.' },
-  { label: 'Training', title: 'How do you train now?', description: 'Tell PRime your current split and how often you normally train.' },
-  { label: 'Program', title: 'Set up your program', description: 'Choose an existing program, build one after setup, or decide later.' },
-  { label: 'Review', title: 'You’re ready', description: 'Check the essentials once. Nothing here is permanent.' },
-]
-
-const goalOptions = [
-  ['muscle_gain', 'Build muscle'],
-  ['strength', 'Get stronger'],
-  ['fat_loss', 'Lose fat'],
-  ['general_fitness', 'General fitness'],
+  { label: 'About you', title: 'A little about you' },
+  { label: 'Goals', title: 'What are you training for?' },
+  { label: 'Training week', title: 'Make it your week' },
 ]
 
 function OnboardingPage() {
@@ -51,11 +42,6 @@ function OnboardingPage() {
     preferred_weight_unit: initialUnit,
   })
 
-  const selectedSplit = useMemo(
-    () => splitOptions.find(([value]) => value === form.current_training_split),
-    [form.current_training_split],
-  )
-
   useEffect(() => {
     if (step === 1) return undefined
     function onNativeBack(event) {
@@ -70,7 +56,7 @@ function OnboardingPage() {
   }, [saving, step])
 
   useEffect(() => {
-    if (step !== 4) return undefined
+    if (step !== 3) return undefined
     const controller = new AbortController()
     getPrograms(controller.signal).then((data) => {
       if (controller.signal.aborted) return
@@ -105,7 +91,7 @@ function OnboardingPage() {
   }
 
   function validateCurrentStep() {
-    const next = onboardingErrors(step, form, programChoice !== 'existing' || Boolean(programId))
+    const next = { ...onboardingErrors(step, form), ...(step === 3 ? onboardingErrors(4, form, programChoice !== 'existing' || Boolean(programId)) : {}) }
     setErrors(next)
     return Object.keys(next).length === 0
   }
@@ -163,22 +149,11 @@ function OnboardingPage() {
     <main className="onboarding-page">
       <section className="onboarding-shell">
         <header className="onboarding-brand-row">
-          <div className="onboarding-brand"><span>P</span><strong>PRime</strong></div>
+          <div className="onboarding-brand"><strong>PRime</strong></div>
           <span className="onboarding-step-count">Step {step} of {steps.length}</span>
         </header>
 
-        <div className="onboarding-progress" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={step}>
-          {steps.map((item, index) => {
-            const number = index + 1
-            return <span className={number <= step ? 'active' : ''} key={item.label} />
-          })}
-        </div>
-
-        <div className="onboarding-heading">
-          <p>{current.label}</p>
-          <h1>{current.title}</h1>
-          <span>{current.description}</span>
-        </div>
+        <div className="onboarding-heading"><h1>{current.title}</h1></div>
 
         {errors.form && <p className="status-banner error">{errors.form}</p>}
 
@@ -239,18 +214,15 @@ function OnboardingPage() {
 
           {step === 3 && (
             <div className="onboarding-choice-stack">
-              <div className="split-choice-list">
-                {splitOptions.map(([value, label, detail]) => (
-                  <button className={form.current_training_split === value ? 'selected' : ''} aria-pressed={form.current_training_split === value} type="button" key={value} onClick={() => choose('current_training_split', value)}>
-                    <div><strong>{label}</strong><span>{detail}</span></div>
-                    <span className="choice-check">{form.current_training_split === value ? <Check size={16} /> : ''}</span>
-                  </button>
-                ))}
-              </div>
+              <label className="onboarding-select"><span>Your current split</span>
+                <select name="current_training_split" value={form.current_training_split} onChange={change}>
+                  {splitOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
               {form.current_training_split === 'custom' && (
                 <label>
                   <span>Your split</span>
-                  <input name="custom_training_split" maxLength={120} value={form.custom_training_split} onChange={change} placeholder="e.g. Arnold split" autoFocus />
+                  <input name="custom_training_split" maxLength={120} value={form.custom_training_split} onChange={change} placeholder="e.g. Arnold split" />
                   {errors.custom_training_split && <small className="field-error">{errors.custom_training_split}</small>}
                 </label>
               )}
@@ -261,17 +233,12 @@ function OnboardingPage() {
                 </select>
                 {errors.weekly_workout_target && <small className="field-error">{errors.weekly_workout_target}</small>}
               </label>
-            </div>
-          )}
-
-          {step === 4 && <div className="onboarding-choice-stack">
-            <div className="split-choice-list">
-              {[['later', 'Decide later'], ['create', 'Create a new program'], ...(programs?.length ? [['existing', 'Select an existing program']] : [])].map(([value, label]) => (
-                <button className={programChoice === value ? 'selected' : ''} aria-pressed={programChoice === value} key={value} type="button" onClick={() => setProgramChoice(value)}>
-                  <strong>{label}</strong><span className="choice-check">{programChoice === value && <Check size={16} />}</span>
-                </button>
-              ))}
-            </div>
+              <fieldset className="prime-choice-list">
+                <legend>Workout program</legend>
+                {[['later', 'Set up later'], ['create', 'Choose a starter program'], ...(programs?.length ? [['existing', 'Select an existing program']] : [])].map(([value, label]) => (
+                  <label key={value}><input type="radio" name="program-choice" checked={programChoice === value} onChange={() => setProgramChoice(value)} /><strong>{label}</strong></label>
+                ))}
+              </fieldset>
             {programs === null && !programError && <p role="status">Checking for existing programs…</p>}
             <ErrorMessage message={programError} onRetry={() => { setProgramError(''); setProgramAttempt((attempt) => attempt + 1) }} />
             {programChoice === 'existing' && <label className="onboarding-select">
@@ -280,20 +247,6 @@ function OnboardingPage() {
               </select>
               {errors.program && <small className="field-error">{errors.program}</small>}
             </label>}
-          </div>}
-          {step === 5 && (
-            <div className="onboarding-review">
-              <div><span>Name</span><strong>{form.display_name}</strong></div>
-              <div><span>Height</span><strong>{form.height_cm} cm</strong></div>
-              <div><span>Current weight</span><strong>{form.current_weight_kg} {unit}</strong></div>
-              {hasBodyWeightGoal(form.primary_fitness_goal) && form.target_weight_kg && <div><span>Target weight</span><strong>{form.target_weight_kg} {unit}</strong></div>}
-              <div><span>Goal</span><strong>{goalOptions.find(([value]) => value === form.primary_fitness_goal)?.[1]}</strong></div>
-              <div><span>Experience</span><strong>{form.training_experience[0].toUpperCase() + form.training_experience.slice(1)}</strong></div>
-              <div><span>Current split</span><strong>{form.current_training_split === 'custom' ? form.custom_training_split : selectedSplit?.[1]}</strong></div>
-              <div><span>Weekly target</span><strong>{form.weekly_workout_target} workouts</strong></div>
-              <div><span>Program</span><strong>{programChoice === 'existing'
-                ? programs?.find((item) => String(item.id) === programId)?.name
-                : programChoice === 'create' ? 'Create after setup' : 'Decide later'}</strong></div>
             </div>
           )}
         </section>
